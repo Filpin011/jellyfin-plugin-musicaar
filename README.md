@@ -1,0 +1,91 @@
+# Musicaar for Jellyfin
+
+A Jellyfin plugin that brings the music of a Musicaar server into Jellyfin, natively: search it, play it and download it from any Jellyfin music app (Jellify, Finamp, Symfonium, the web client) as if it were your own library.
+
+## Features
+
+- **Search finds Musicaar music**: searching your music library also brings in matching songs, albums and artists from Musicaar. They become regular library items: play them, favorite them, add them to playlists, download them.
+- **Music-library sync**: the albums and playlists you choose (and your Musicaar playlists and saved songs, from a backup) are kept in a regular Jellyfin Music library, with artists, albums, track numbers and covers.
+- **Plays and downloads everywhere**: Jellyfin relays the audio from Musicaar (with seeking), as AAC that phones play and keep without transcoding. Your apps never reach Musicaar directly.
+- **Synced lyrics** from Musicaar.
+- **Musicaar channel**: home, charts and saved searches, for clients that show channels (the web client).
+- **Respects Musicaar's plugins**: features they turn off (charts, lyrics, downloads) stay off in Jellyfin.
+
+## Install on your Jellyfin server
+
+**From a repository (recommended, gets updates)**
+
+1. Dashboard → Plugins → Repositories → **+**, name `Musicaar`, URL `https://raw.githubusercontent.com/Filpin011/jellyfin-plugin-musicaar/main/manifest.json`.
+2. Dashboard → Plugins → Catalog → **Musicaar** → Install.
+3. Restart Jellyfin.
+
+**Manually**
+
+1. Download `musicaar_<version>.zip` and unzip it into a `Musicaar_<version>` folder inside Jellyfin's plugins folder:
+   - Linux: `/var/lib/jellyfin/plugins/`
+   - Docker: `/config/plugins/`
+   - Windows: `%ProgramData%\Jellyfin\Server\plugins\`
+2. Restart Jellyfin.
+
+## Configure
+
+Dashboard → Plugins → **Musicaar**:
+
+| Setting | |
+|---|---|
+| Musicaar server URL | How the Jellyfin server reaches Musicaar, e.g. `http://192.168.1.10:8010`. **Test connection** checks it. |
+| Stream quality | A Musicaar quality key: `low`, `high`, `max` (Musicaar plugins may add more). Empty = Musicaar's default. |
+| Prefer AAC | Ask Musicaar for AAC (m4a): Jellify and Finamp play and download it as is. On by default. |
+| Charts country | Two-letter code, or `ZZ` for global charts. |
+| Saved searches | One per line; each becomes a folder in the channel. |
+| Music library | Turn the sync on, pick a folder used only for Musicaar, list albums/playlists (Musicaar ids or YouTube Music URLs). |
+| Find Musicaar music when searching | Searches also bring in Musicaar music (into the library folder). Music found this way and never played, favorited or added to a playlist is removed after the days you set. |
+| Musicaar backup | Import a backup, tick the playlists (and saved songs) to keep, or remove it. |
+
+**Save and sync now** runs the library sync right away; otherwise it runs as a scheduled task.
+
+## How playback works
+
+Jellyfin asks Musicaar for the stream and relays it to the client, forwarding `Range` requests so seeking works. Clients only talk to Jellyfin: Musicaar can stay on your LAN, unexposed.
+
+## Music apps (Jellify, Finamp, Symfonium)
+
+Music apps show Jellyfin **Music** libraries, not channels. So the plugin writes one `.strm` file per song (sorted by artist and album, with covers) into the library folder: **add that folder to the Music library you use in your app**. Search, playback, favorites, playlists and downloads then work as with local music.
+
+Downloads: Jellify and Finamp download through Jellyfin like any song; Jellyfin serves the audio from Musicaar, not the `.strm` file.
+
+Lyrics: they show once Jellyfin has saved them (Dashboard → Scheduled Tasks → *Download missing lyrics*, daily by default).
+
+## Musicaar backup
+
+In Musicaar, Settings → Backup → export. In the plugin page, **Import backup** and choose the file: its playlists appear as checkboxes, plus **Saved songs** for your Musicaar library. Re-import to update.
+
+## Requirements
+
+- Jellyfin **12.0** or newer.
+- A running Musicaar server that the **Jellyfin server** can reach at the configured URL.
+
+## Build from source
+
+Requires the .NET 10 SDK.
+
+```sh
+dotnet build Jellyfin.Plugin.Musicaar.slnx
+dotnet test Jellyfin.Plugin.Musicaar.slnx
+```
+
+Package a release (zip + repository `manifest.json` in `artifacts/`):
+
+```powershell
+./scripts/package.ps1 -SourceBaseUrl <where the zip will be downloadable from>
+```
+
+Upload the zip there and serve `artifacts/manifest.json` at the repository manifest URL.
+
+## Credits
+
+Inspired by [FaserF/youtube-jellyfin](https://github.com/FaserF/youtube-jellyfin) (MIT). Built from [jellyfin-plugin-template](https://github.com/jellyfin/jellyfin-plugin-template).
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,22 @@
+---
+name: "Musicaar"
+guid: "98d8c42f-71a0-4f25-967d-e828b08d8417"
+version: "0.1.0.0"
+targetAbi: "12.0.0.0"
+framework: "net10.0"
+overview: "Search, play and download the music of a Musicaar server in any Jellyfin app"
+description: >
+  Connects Jellyfin to a Musicaar server. Searching your music library also finds
+  Musicaar songs, albums and artists, which become regular library items you can
+  play, favorite, add to playlists and download in Jellify, Finamp, Symfonium or the
+  web client. The albums and playlists you pick (and the ones in an imported Musicaar
+  backup) are kept in a Music library with covers and track numbers. Jellyfin relays
+  the audio (AAC by default) so clients never reach Musicaar; synced lyrics included.
+  A "Musicaar" channel shows home, charts and saved searches in the web client.
+category: "Music"
+owner: "Filpin011"
+artifacts:
+- "Jellyfin.Plugin.Musicaar.dll"
+changelog: >
+  First release: search discovery, music-library sync, Musicaar backup import,
+  playback and downloads through Jellyfin (AAC), synced lyrics, Musicaar channel.

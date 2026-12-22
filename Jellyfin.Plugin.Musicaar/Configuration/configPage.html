@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Musicaar</title>
+</head>
+<body>
+    <div id="MusicaarConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox,emby-textarea">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="MusicaarConfigForm">
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Musicaar</h2>
+                        <p>Browse and play the music of your Musicaar server in Jellyfin. Jellyfin streams the audio through itself: your apps never need to reach Musicaar.</p>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Server</h3>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ServerUrl">Musicaar server URL</label>
+                            <input id="ServerUrl" name="ServerUrl" type="url" is="emby-input" placeholder="http://localhost:8010" required />
+                            <div class="fieldDescription">The address the Jellyfin server uses to reach Musicaar, e.g. http://192.168.1.10:8010.</div>
+                        </div>
+                        <div>
+                            <button id="MusicaarTest" is="emby-button" type="button" class="raised emby-button">
+                                <span>Test connection</span>
+                            </button>
+                        </div>
+                        <div id="MusicaarStatus" class="fieldDescription" style="margin-top:1em;"></div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Playback and browsing</h3>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="Quality">Stream quality</label>
+                            <input id="Quality" name="Quality" type="text" is="emby-input" list="MusicaarQualities" />
+                            <datalist id="MusicaarQualities">
+                                <option value="low"></option>
+                                <option value="high"></option>
+                                <option value="max"></option>
+                            </datalist>
+                            <div class="fieldDescription">A Musicaar quality key: low, high or max (plugins installed in Musicaar may add others). Leave empty for the Musicaar default.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="PreferAac" name="PreferAac" type="checkbox" is="emby-checkbox" />
+                                <span>Prefer AAC (m4a)</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Asks Musicaar for AAC, which phones (Jellify, Finamp, iOS) play and download as is. Turn it off to get the source's default (Opus on YouTube), which most phones need transcoded.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ChartsCountry">Charts country</label>
+                            <input id="ChartsCountry" name="ChartsCountry" type="text" is="emby-input" maxlength="2" />
+                            <div class="fieldDescription">Two-letter country code (e.g. IT, US), or ZZ for the global charts.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="SavedSearches">Saved searches</label>
+                            <textarea id="SavedSearches" name="SavedSearches" is="emby-textarea" class="emby-textarea" rows="4"></textarea>
+                            <div class="fieldDescription">One search per line. Each one shows up as a folder in the Musicaar channel.</div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Music library</h3>
+                        <p>Writes the chosen songs as .strm files into a folder. Add that folder to a Music library in Jellyfin and the songs show up in every app, including Finamp and Symfonium.</p>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="LibrarySyncEnabled" name="LibrarySyncEnabled" type="checkbox" is="emby-checkbox" />
+                                <span>Sync songs into a music library folder</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Runs as a scheduled task (Dashboard → Scheduled Tasks), or right away with "Save and sync now".</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="LibraryPath">Library folder</label>
+                            <input id="LibraryPath" name="LibraryPath" type="text" is="emby-input" />
+                            <div class="fieldDescription">A folder on the Jellyfin server, e.g. /media/musicaar. Use it only for Musicaar: files the sync no longer needs are removed.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="SyncedCollections">Albums and playlists</label>
+                            <textarea id="SyncedCollections" name="SyncedCollections" is="emby-textarea" class="emby-textarea" rows="4"></textarea>
+                            <div class="fieldDescription">One per line: a Musicaar album or playlist id, or a YouTube Music album or playlist URL.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="SearchDiscoveryEnabled" name="SearchDiscoveryEnabled" type="checkbox" is="emby-checkbox" />
+                                <span>Find Musicaar music when searching</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Searching the library (in any app) also brings in matching songs, albums and artists from Musicaar, written into the library folder above.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="DiscoveryRetentionDays">Keep searched music for (days)</label>
+                            <input id="DiscoveryRetentionDays" name="DiscoveryRetentionDays" type="number" min="0" is="emby-input" />
+                            <div class="fieldDescription">Songs found by a search and never played, favorited or added to a playlist are removed after this many days. 0 keeps them.</div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Musicaar backup</h3>
+                        <p>Import a backup exported from Musicaar (Settings → Backup, a *.musicaar.json file) to sync your Musicaar playlists and saved songs into the music library.</p>
+                        <div class="inputContainer">
+                            <label class="inputLabel" for="MusicaarBackupFile">Backup file</label>
+                            <input id="MusicaarBackupFile" type="file" accept=".json,application/json" />
+                        </div>
+                        <div>
+                            <button id="MusicaarUpload" is="emby-button" type="button" class="raised emby-button">
+                                <span>Import backup</span>
+                            </button>
+                        </div>
+                        <div id="MusicaarBackupInfo" class="fieldDescription" style="margin:1em 0;"></div>
+                        <div id="MusicaarBackupOptions" class="hide">
+                            <div class="checkboxContainer">
+                                <label class="emby-checkbox-label">
+                                    <input id="SyncBackupLibrary" name="SyncBackupLibrary" type="checkbox" is="emby-checkbox" />
+                                    <span id="SyncBackupLibraryLabel">Saved songs</span>
+                                </label>
+                            </div>
+                            <div id="MusicaarBackupPlaylists"></div>
+                            <div>
+                                <button id="MusicaarRemoveBackup" is="emby-button" type="button" class="raised emby-button">
+                                    <span>Remove backup</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save</span>
+                        </button>
+                        <button id="MusicaarSync" is="emby-button" type="button" class="raised block emby-button">
+                            <span>Save and sync now</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var pluginId = '98d8c42f-71a0-4f25-967d-e828b08d8417';
+                var page = document.querySelector('#MusicaarConfigPage');
+                var backupLoaded = false;
+                var selectedPlaylists = [];
+
+                function $(selector) {
+                    return page.querySelector(selector);
+                }
+
+                function escapeHtml(value) {
+                    return String(value === null || value === undefined ? '' : value)
+                        .replace(/&/g, '&amp;')
+                        .replace(/</g, '&lt;')
+                        .replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;')
+                        .replace(/'/g, '&#39;');
+                }
+
+                function toLines(values) {
+                    return (values || []).join('\n');
+                }
+
+                function fromLines(text) {
+                    return text.split(/\r?\n/)
+                        .map(function (line) { return line.trim(); })
+                        .filter(function (line) { return line.length > 0; });
+                }
+
+                function formatDate(value) {
+                    if (!value) {
+                        return 'unknown date';
+                    }
+                    var date = new Date(value);
+                    return isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+                }
+
+                function plural(count, word) {
+                    count = Array.isArray(count) ? count.length : (count || 0);
+                    return count + ' ' + word + (count === 1 ? '' : 's');
+                }
+
+                function errorText(err) {
+                    if (err && err.status) {
+                        return 'HTTP ' + err.status + (err.statusText ? ' ' + err.statusText : '');
+                    }
+                    return (err && err.message) || 'request failed';
+                }
+
+                function renderStatus(status) {
+                    var el = $('#MusicaarStatus');
+                    if (!status) {
+                        el.textContent = '';
+                        return;
+                    }
+                    var html = status.reachable
+                        ? '<div>Connected to Musicaar' + (status.musicaarVersion ? ' ' + escapeHtml(status.musicaarVersion) : '') + '.</div>'
+                        : '<div style="color:#cc3333;">Musicaar is not reachable from the Jellyfin server.</div>';
+                    var sync = status.lastSync;
+                    if (sync && sync.time) {
+                        html += '<div>Last library sync: ' + escapeHtml(formatDate(sync.time)) + ' (' +
+                            escapeHtml(plural(sync.tracks, 'song')) + ', ' + escapeHtml(sync.written || 0) + ' written, ' +
+                            escapeHtml(sync.removed || 0) + ' removed).</div>';
+                        if (sync.error) {
+                            html += '<div style="color:#cc3333;">Sync error: ' + escapeHtml(sync.error) + '</div>';
+                        }
+                    } else {
+                        html += '<div>The library has not been synced yet.</div>';
+                    }
+                    el.innerHTML = html;
+                }
+
+                function loadStatus() {
+                    $('#MusicaarStatus').textContent = 'Checking…';
+                    return ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Musicaar/Status'), dataType: 'json' })
+                        .then(renderStatus, function (err) {
+                            $('#MusicaarStatus').textContent = 'Could not read the status: ' + errorText(err);
+                        });
+                }
+
+                function renderBackup(backup) {
+                    var info = $('#MusicaarBackupInfo');
+                    var options = $('#MusicaarBackupOptions');
+                    var list = $('#MusicaarBackupPlaylists');
+                    if (!backup) {
+                        backupLoaded = false;
+                        info.textContent = 'No backup imported.';
+                        options.classList.add('hide');
+                        list.innerHTML = '';
+                        return;
+                    }
+                    backupLoaded = true;
+                    var playlists = backup.playlists || [];
+                    info.textContent = 'Backup from ' + formatDate(backup.exportedAt) + ': ' +
+                        plural(playlists.length, 'playlist') + ', ' + plural(backup.libraryTracks, 'saved song') + '. Choose what to keep in the music library:';
+                    $('#SyncBackupLibraryLabel').textContent = 'Saved songs (' + plural(backup.libraryTracks, 'song') + ')';
+                    list.innerHTML = playlists.map(function (playlist) {
+                        var checked = selectedPlaylists.indexOf(playlist.id) !== -1 ? ' checked' : '';
+                        return '<div class="checkboxContainer"><label class="emby-checkbox-label">' +
+                            '<input type="checkbox" is="emby-checkbox" class="musicaarBackupPlaylist" data-id="' + escapeHtml(playlist.id) + '"' + checked + ' />' +
+                            '<span>' + escapeHtml(playlist.name || playlist.id) + ' (' + escapeHtml(plural(playlist.trackCount, 'song')) + ')</span>' +
+                            '</label></div>';
+                    }).join('');
+                    options.classList.remove('hide');
+                }
+
+                function loadBackup() {
+                    return ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Musicaar/Backup'), dataType: 'json' })
+                        .then(renderBackup, function (err) {
+                            if (err && err.status === 404) {
+                                renderBackup(null);
+                            } else {
+                                backupLoaded = false;
+                                $('#MusicaarBackupOptions').classList.add('hide');
+                                $('#MusicaarBackupInfo').textContent = 'Could not read the backup: ' + errorText(err);
+                            }
+                        });
+                }
+
+                function readForm(config) {
+                    config.ServerUrl = $('#ServerUrl').value.trim();
+                    config.Quality = $('#Quality').value.trim();
+                    config.PreferAac = $('#PreferAac').checked;
+                    config.SearchDiscoveryEnabled = $('#SearchDiscoveryEnabled').checked;
+                    config.DiscoveryRetentionDays = Math.max(0, parseInt($('#DiscoveryRetentionDays').value, 10) || 0);
+                    config.ChartsCountry = $('#ChartsCountry').value.trim().toUpperCase() || 'ZZ';
+                    config.SavedSearches = fromLines($('#SavedSearches').value);
+                    config.LibrarySyncEnabled = $('#LibrarySyncEnabled').checked;
+                    config.LibraryPath = $('#LibraryPath').value.trim();
+                    config.SyncedCollections = fromLines($('#SyncedCollections').value);
+                    config.SyncBackupLibrary = $('#SyncBackupLibrary').checked;
+                    if (backupLoaded) {
+                        config.SyncedBackupPlaylists = Array.prototype.map.call(
+                            page.querySelectorAll('.musicaarBackupPlaylist:checked'),
+                            function (input) { return input.getAttribute('data-id'); });
+                        selectedPlaylists = config.SyncedBackupPlaylists.slice();
+                    }
+                    return config;
+                }
+
+                function save() {
+                    Dashboard.showLoadingMsg();
+                    return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        return ApiClient.updatePluginConfiguration(pluginId, readForm(config));
+                    }).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                        return result;
+                    }, function (err) {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert('Could not save the settings: ' + errorText(err));
+                        throw err;
+                    });
+                }
+
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        $('#ServerUrl').value = config.ServerUrl || '';
+                        $('#Quality').value = config.Quality || '';
+                        $('#PreferAac').checked = config.PreferAac !== false;
+                        $('#SearchDiscoveryEnabled').checked = config.SearchDiscoveryEnabled !== false;
+                        $('#DiscoveryRetentionDays').value = config.DiscoveryRetentionDays == null ? 30 : config.DiscoveryRetentionDays;
+                        $('#ChartsCountry').value = config.ChartsCountry || 'ZZ';
+                        $('#SavedSearches').value = toLines(config.SavedSearches);
+                        $('#LibrarySyncEnabled').checked = !!config.LibrarySyncEnabled;
+                        $('#LibraryPath').value = config.LibraryPath || '';
+                        $('#SyncedCollections').value = toLines(config.SyncedCollections);
+                        $('#SyncBackupLibrary').checked = !!config.SyncBackupLibrary;
+                        selectedPlaylists = (config.SyncedBackupPlaylists || []).slice();
+                        Dashboard.hideLoadingMsg();
+                        loadStatus();
+                        loadBackup();
+                    }, function () {
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+
+                $('#MusicaarConfigForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    save().then(loadStatus, function () { });
+                    return false;
+                });
+
+                $('#MusicaarTest').addEventListener('click', function () {
+                    // The status endpoint uses the saved URL: save first so the test checks what is typed.
+                    save().then(loadStatus, function () { });
+                });
+
+                $('#MusicaarSync').addEventListener('click', function () {
+                    save().then(function () {
+                        $('#MusicaarStatus').textContent = 'Syncing…';
+                        return ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('Musicaar/Sync') });
+                    }).then(function () {
+                        return loadStatus();
+                    }, function (err) {
+                        if (err) {
+                            $('#MusicaarStatus').textContent = 'Sync failed: ' + errorText(err);
+                        }
+                    });
+                });
+
+                $('#MusicaarUpload').addEventListener('click', function () {
+                    var input = $('#MusicaarBackupFile');
+                    var file = input.files && input.files[0];
+                    if (!file) {
+                        Dashboard.alert('Choose a *.musicaar.json file first.');
+                        return;
+                    }
+                    file.text().then(function (text) {
+                        try {
+                            JSON.parse(text);
+                        } catch (parseError) {
+                            throw new Error('the file is not valid JSON');
+                        }
+                        Dashboard.showLoadingMsg();
+                        return ApiClient.ajax({
+                            type: 'POST',
+                            url: ApiClient.getUrl('Musicaar/Backup'),
+                            data: text,
+                            contentType: 'application/json',
+                            dataType: 'json'
+                        });
+                    }).then(function (summary) {
+                        Dashboard.hideLoadingMsg();
+                        input.value = '';
+                        Dashboard.alert('Backup imported (' + formatDate(summary && summary.exportedAt) + '): ' +
+                            plural(summary && summary.playlists, 'playlist') + ', ' + plural(summary && summary.libraryTracks, 'saved song') + '.');
+                        return loadBackup();
+                    }, function (err) {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert('Could not import the backup: ' + errorText(err));
+                    });
+                });
+
+                $('#MusicaarRemoveBackup').addEventListener('click', function () {
+                    if (!window.confirm('Remove the imported Musicaar backup? Its songs leave the music library at the next sync.')) {
+                        return;
+                    }
+                    ApiClient.ajax({ type: 'DELETE', url: ApiClient.getUrl('Musicaar/Backup') }).then(function () {
+                        renderBackup(null);
+                    }, function (err) {
+                        if (err && err.status === 404) {
+                            renderBackup(null);
+                        } else {
+                            Dashboard.alert('Could not remove the backup: ' + errorText(err));
+                        }
+                    });
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>

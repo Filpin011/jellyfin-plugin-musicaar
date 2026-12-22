@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Jellyfin.Plugin.Musicaar/Jellyfin.Plugin.Musicaar.csproj" />
+  <Project Path="Jellyfin.Plugin.Musicaar.Tests/Jellyfin.Plugin.Musicaar.Tests.csproj" />
+</Solution>
