@@ -19,7 +19,9 @@ namespace Jellyfin.Plugin.Musicaar.Library;
 /// Materializes the chosen Musicaar music as a folder of .strm files a Jellyfin Music library scans:
 /// "{Album artist}/{Album}/{NN - }{Title}.strm" (content: the Musicaar stream URL), a "{name}.musicaar.json"
 /// metadata sidecar per track, "folder.jpg" album covers and "Playlists/{name}.m3u8".
-/// Only files listed in "{LibraryPath}/.musicaar-sync.json" are ever rewritten or deleted.
+/// Only files listed in "{LibraryPath}/.musicaar-sync.json" are ever rewritten or deleted. A track already on disk keeps
+/// its path (a new path would be a new Jellyfin item, without its playlists, favorites and plays), and a track no longer
+/// synced that is in use in Jellyfin is handed over to search discovery instead of being deleted.
 /// Inspired by the .strm sync of FaserF/youtube-jellyfin (MIT); no code copied.
 /// </summary>
 public partial class LibrarySync : IDisposable
@@ -96,15 +98,19 @@ public partial class LibrarySync : IDisposable
     /// <param name="progress">Reports 0-100.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <param name="warning">A problem the caller found (e.g. the folder is in no Jellyfin library), kept in the result.</param>
+    /// <param name="isKept">
+    /// Tells whether the track at a .strm path (full) is in use in Jellyfin (in a playlist, a favorite, played): such a
+    /// track is not deleted when it leaves the sync but becomes a discovered one. Null: nothing is kept.
+    /// </param>
     /// <returns>The outcome (also kept as <see cref="LastResult"/>).</returns>
-    public async Task<SyncResult> RunAsync(IProgress<double>? progress, CancellationToken ct, string? warning = null)
+    public async Task<SyncResult> RunAsync(IProgress<double>? progress, CancellationToken ct, string? warning = null, Func<string, bool>? isKept = null)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         var result = new SyncResult();
         var problems = new List<string>();
         try
         {
-            await RunInternalAsync(result, problems, progress, ct).ConfigureAwait(false);
+            await RunInternalAsync(result, problems, isKept, progress, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -141,14 +147,38 @@ public partial class LibrarySync : IDisposable
     /// <param name="tracks">The tracks (deduplicated).</param>
     /// <param name="playlists">The playlists (track keys "source:id").</param>
     /// <param name="streamUri">Builds a track's stream URL.</param>
+    /// <param name="existing">
+    /// The .strm files already on disk ("source:id" → relative path): those tracks stay where they are, whatever their
+    /// planned name (a stable path keeps the Jellyfin item, with its playlists, favorites and plays).
+    /// </param>
     /// <returns>The plan.</returns>
-    internal static LibraryPlan BuildPlan(IReadOnlyList<PlannedTrack> tracks, IReadOnlyList<PlannedPlaylist> playlists, Func<string, string, Uri?> streamUri)
+    internal static LibraryPlan BuildPlan(
+        IReadOnlyList<PlannedTrack> tracks,
+        IReadOnlyList<PlannedPlaylist> playlists,
+        Func<string, string, Uri?> streamUri,
+        IReadOnlyDictionary<string, string>? existing = null)
     {
         var plan = new LibraryPlan();
         var artistDirs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var albumDirs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var trackPaths = new Dictionary<string, string>(StringComparer.Ordinal);
+        existing ??= new Dictionary<string, string>(StringComparer.Ordinal);
+
+        // the files already there come first: their names are taken, and their folders' spelling is reused
+        foreach (var t in tracks)
+        {
+            if (existing.TryGetValue(MusicaarIds.ProviderValue(t.Track.Source!, t.Track.Id), out var kept))
+            {
+                names.Add(kept[..^LibraryPaths.StrmExt.Length]);
+                var parts = kept.Split('/');
+                if (parts.Length >= 3)
+                {
+                    artistDirs.TryAdd(parts[0], parts[0]);
+                    albumDirs.TryAdd(parts[0] + "/" + parts[1], parts[0] + "/" + parts[1]);
+                }
+            }
+        }
 
         foreach (var t in tracks)
         {
@@ -160,24 +190,36 @@ public partial class LibrarySync : IDisposable
             }
 
             var artistName = t.AlbumArtists.FirstOrDefault() ?? t.Track.ArtistNames.FirstOrDefault();
-            var artist = LibraryPaths.Sanitize(artistName, LibraryPaths.MaxDirName, "Unknown Artist");
-            if (string.Equals(artist, LibraryPaths.PlaylistsDir, StringComparison.OrdinalIgnoreCase))
+            string artist;
+            string albumDir;
+            string rel;
+            if (existing.TryGetValue(MusicaarIds.ProviderValue(source, t.Track.Id), out var kept))
             {
-                artist += " _";
+                rel = kept[..^LibraryPaths.StrmExt.Length];
+                albumDir = rel.Contains('/', StringComparison.Ordinal) ? rel[..rel.LastIndexOf('/')] : string.Empty;
+                artist = albumDir.Contains('/', StringComparison.Ordinal) ? albumDir[..albumDir.LastIndexOf('/')] : string.Empty;
             }
-
-            // one spelling per folder: "ABBA" and "Abba" are the same folder on Windows
-            artist = artistDirs.TryAdd(artist, artist) ? artist : artistDirs[artist];
-            var albumSegment = t.Album is null ? LibraryPaths.SinglesDir : LibraryPaths.Sanitize(t.Album, LibraryPaths.MaxDirName);
-            var albumKey = LibraryPaths.Join(artist, albumSegment);
-            var albumDir = albumDirs.TryAdd(albumKey, albumKey) ? albumKey : albumDirs[albumKey];
-
-            var baseName = LibraryPaths.TrackFileName(t.Track.Title ?? t.Track.Id, t.TrackNumber, t.AlbumSize);
-            var rel = LibraryPaths.Join(albumDir, baseName);
-            if (!names.Add(rel))
+            else
             {
-                rel = LibraryPaths.Join(albumDir, LibraryPaths.Sanitize(baseName + " [" + t.Track.Id + "]", LibraryPaths.MaxFileName + 20));
-                names.Add(rel);
+                artist = LibraryPaths.Sanitize(artistName, LibraryPaths.MaxDirName, "Unknown Artist");
+                if (string.Equals(artist, LibraryPaths.PlaylistsDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    artist += " _";
+                }
+
+                // one spelling per folder: "ABBA" and "Abba" are the same folder on Windows
+                artist = artistDirs.TryAdd(artist, artist) ? artist : artistDirs[artist];
+                var albumSegment = t.Album is null ? LibraryPaths.SinglesDir : LibraryPaths.Sanitize(t.Album, LibraryPaths.MaxDirName);
+                var albumKey = LibraryPaths.Join(artist, albumSegment);
+                albumDir = albumDirs.TryAdd(albumKey, albumKey) ? albumKey : albumDirs[albumKey];
+
+                var baseName = LibraryPaths.TrackFileName(t.Track.Title ?? t.Track.Id, t.TrackNumber, t.AlbumSize);
+                rel = LibraryPaths.Join(albumDir, baseName);
+                if (!names.Add(rel))
+                {
+                    rel = LibraryPaths.Join(albumDir, LibraryPaths.Sanitize(baseName + " [" + t.Track.Id + "]", LibraryPaths.MaxFileName + 20));
+                    names.Add(rel);
+                }
             }
 
             plan.Files[rel + LibraryPaths.StrmExt] = url.AbsoluteUri;
@@ -186,15 +228,14 @@ public partial class LibrarySync : IDisposable
             plan.TrackPaths[MusicaarIds.ProviderValue(source, t.Track.Id)] = rel + LibraryPaths.StrmExt;
             plan.Tracks++;
 
-            var cover = LibraryPaths.Join(albumDir, CoverName);
-            if (t.Album is not null && !string.IsNullOrEmpty(t.Cover))
+            if (t.Album is not null && !string.IsNullOrEmpty(t.Cover) && albumDir.Length > 0)
             {
-                plan.Covers.TryAdd(cover, t.Cover);
+                plan.Covers.TryAdd(LibraryPaths.Join(albumDir, CoverName), t.Cover);
             }
 
             // the artist's picture, looked up by browse id when the folder has none
             var artistId = t.Track.Artists.FirstOrDefault(a => string.Equals(a.Name, artistName, StringComparison.OrdinalIgnoreCase))?.Id;
-            if (!string.IsNullOrEmpty(artistId))
+            if (!string.IsNullOrEmpty(artistId) && artist.Length > 0)
             {
                 plan.Covers.TryAdd(LibraryPaths.Join(artist, CoverName), ArtistCoverPrefix + artistId);
             }
@@ -303,7 +344,7 @@ public partial class LibrarySync : IDisposable
 
     private static bool IsTrack(Item t) => !string.IsNullOrEmpty(t.Source) && !string.IsNullOrEmpty(t.Id);
 
-    private async Task RunInternalAsync(SyncResult result, List<string> problems, IProgress<double>? progress, CancellationToken ct)
+    private async Task RunInternalAsync(SyncResult result, List<string> problems, Func<string, bool>? isKept, IProgress<double>? progress, CancellationToken ct)
     {
         var config = _client.Config;
         if (!config.LibrarySyncEnabled || string.IsNullOrWhiteSpace(config.LibraryPath))
@@ -329,13 +370,9 @@ public partial class LibrarySync : IDisposable
         var (tracks, playlists, failures) = await CollectAsync(config, problems, ct).ConfigureAwait(false);
         progress?.Report(50);
 
-        var plan = BuildPlan(tracks, playlists, _client.StreamUri);
-        result.Tracks = plan.Tracks;
-        result.Playlists = plan.Playlists;
-
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(config.LibraryPath.Trim()));
         Directory.CreateDirectory(root);
-        await ApplyAsync(root, plan, allowRemove: failures == 0, result, progress, ct).ConfigureAwait(false);
+        await ApplyAsync(root, tracks, playlists, allowRemove: failures == 0, isKept, result, progress, ct).ConfigureAwait(false);
         if (failures > 0)
         {
             problems.Add(failures.ToString(CultureInfo.InvariantCulture) + " collection(s) could not be read: no file was removed.");
@@ -483,12 +520,25 @@ public partial class LibrarySync : IDisposable
         return (items, new PlannedPlaylist(playlist.Playlist.Title ?? r.Id, keys));
     }
 
-    private async Task ApplyAsync(string root, LibraryPlan plan, bool allowRemove, SyncResult result, IProgress<double>? progress, CancellationToken ct)
+    private async Task ApplyAsync(
+        string root,
+        List<PlannedTrack> tracks,
+        List<PlannedPlaylist> playlists,
+        bool allowRemove,
+        Func<string, bool>? isKept,
+        SyncResult result,
+        IProgress<double>? progress,
+        CancellationToken ct)
     {
         await _filesLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await ApplyLockedAsync(root, plan, allowRemove, result, progress, ct).ConfigureAwait(false);
+            var manifestPath = Path.Combine(root, ManifestName);
+            var manifest = LoadManifest(manifestPath);
+            var plan = BuildPlan(tracks, playlists, _client.StreamUri, ExistingTracks(root, manifest, tracks));
+            result.Tracks = plan.Tracks;
+            result.Playlists = plan.Playlists;
+            await ApplyLockedAsync(root, manifestPath, manifest, plan, allowRemove, isKept, result, progress, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -496,14 +546,45 @@ public partial class LibrarySync : IDisposable
         }
     }
 
-    private async Task ApplyLockedAsync(string root, LibraryPlan plan, bool allowRemove, SyncResult result, IProgress<double>? progress, CancellationToken ct)
+    /// <summary>The tracks of the plan whose .strm is already on disk (synced or discovered): "source:id" → relative path.</summary>
+    private static Dictionary<string, string> ExistingTracks(string root, SyncManifest manifest, List<PlannedTrack> tracks)
     {
-        var manifestPath = Path.Combine(root, ManifestName);
-        var manifest = LoadManifest(manifestPath);
+        var existing = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var t in tracks)
+        {
+            var key = MusicaarIds.ProviderValue(t.Track.Source!, t.Track.Id);
+            if (manifest.Tracks.TryGetValue(key, out var s) && IsStrmOnDisk(root, s))
+            {
+                existing[key] = s;
+            }
+            else if (manifest.Discovered.TryGetValue(key, out var d) && IsStrmOnDisk(root, d.Path))
+            {
+                existing[key] = d.Path;
+            }
+        }
+
+        return existing;
+    }
+
+    private static bool IsStrmOnDisk(string root, string rel)
+        => rel.EndsWith(LibraryPaths.StrmExt, StringComparison.OrdinalIgnoreCase) && Resolve(root, rel) is { } full && File.Exists(full);
+
+    private async Task ApplyLockedAsync(
+        string root,
+        string manifestPath,
+        SyncManifest manifest,
+        LibraryPlan plan,
+        bool allowRemove,
+        Func<string, bool>? isKept,
+        SyncResult result,
+        IProgress<double>? progress,
+        CancellationToken ct)
+    {
         // discovered files may be overwritten (adopted) by the sync, never removed by it
         var owned = new HashSet<string>(manifest.Files.Concat(DiscoveredPaths(manifest)), StringComparer.OrdinalIgnoreCase);
         var dirs = new HashSet<string>(manifest.Dirs, StringComparer.OrdinalIgnoreCase);
         var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var released = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // synced files handed over to discovery
 
         try
         {
@@ -556,8 +637,12 @@ public partial class LibrarySync : IDisposable
             await WriteCoversAsync(root, plan, owned, keep, result, ct).ConfigureAwait(false);
             progress?.Report(95);
             result.Removed += AdoptDiscovered(root, manifest, plan, keep);
+            if (allowRemove && isKept is not null)
+            {
+                ReleaseKeptTracks(root, manifest, plan, keep, released, isKept);
+            }
 
-            foreach (var rel in manifest.Files.Where(f => !keep.Contains(f)))
+            foreach (var rel in manifest.Files.Where(f => !keep.Contains(f) && !released.Contains(f)))
             {
                 var full = Resolve(root, rel);
                 if (full is null)
@@ -596,7 +681,7 @@ public partial class LibrarySync : IDisposable
         finally
         {
             // also after a cancellation or an error: what was written is ours
-            var files = keep.Concat(manifest.Files.Where(f => !keep.Contains(f) && Resolve(root, f) is { } p && File.Exists(p)))
+            var files = keep.Concat(manifest.Files.Where(f => !keep.Contains(f) && !released.Contains(f) && Resolve(root, f) is { } p && File.Exists(p)))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var tracks = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (key, rel) in manifest.Tracks.Concat(plan.TrackPaths))
@@ -693,8 +778,58 @@ public partial class LibrarySync : IDisposable
     private static string SidecarOf(string strmRel) => strmRel[..^LibraryPaths.StrmExt.Length] + LibraryPaths.SidecarExt;
 
     /// <summary>
-    /// Synced entries win over discovered ones: a discovered track the sync now writes stops being discovered, and its
-    /// discovered copy goes when the sync filed it elsewhere (e.g. numbered in its album).
+    /// The tracks the sync no longer writes that are in use in Jellyfin (in a playlist, a favorite, played) are not
+    /// deleted: they become discovered tracks (used now), so the discovery cleanup keeps them while they are in use.
+    /// The album and artist covers of their folders go along (removed with the last discovered track of the folder).
+    /// </summary>
+    private void ReleaseKeptTracks(string root, SyncManifest manifest, LibraryPlan plan, HashSet<string> keep, HashSet<string> released, Func<string, bool> isKept)
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (key, rel) in manifest.Tracks)
+        {
+            if (keep.Contains(rel) || plan.TrackPaths.ContainsKey(key) || Resolve(root, rel) is not { } full || !File.Exists(full))
+            {
+                continue;
+            }
+
+            bool inUse;
+            try
+            {
+                inUse = isKept(full);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                _logger.LogWarning(e, "Could not tell whether {Path} is in use: kept", full);
+                inUse = true; // when in doubt, never delete
+            }
+
+            if (inUse)
+            {
+                manifest.Discovered[key] = new DiscoveredTrack { Path = rel, Added = now, LastUsed = now };
+                released.Add(rel);
+                released.Add(SidecarOf(rel));
+            }
+        }
+
+        if (released.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var rel in manifest.Files.Where(f => !keep.Contains(f) && f.EndsWith("/" + CoverName, StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            var dir = rel[..^CoverName.Length]; // with its trailing '/'
+            if (released.Any(r => r.StartsWith(dir, StringComparison.OrdinalIgnoreCase)))
+            {
+                released.Add(rel);
+                manifest.DiscoveredFiles.Add(rel);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Synced entries win over discovered ones: a discovered track the sync now writes stops being discovered. The sync
+    /// writes it at its discovered path (see <see cref="BuildPlan"/>); a leftover is removed only when that file is gone.
     /// </summary>
     /// <returns>The number of files removed.</returns>
     private static int AdoptDiscovered(string root, SyncManifest manifest, LibraryPlan plan, HashSet<string> keep)

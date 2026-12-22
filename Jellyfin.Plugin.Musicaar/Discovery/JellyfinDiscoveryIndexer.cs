@@ -30,9 +30,6 @@ public class JellyfinDiscoveryIndexer : IDiscoveryIndexer, IDisposable
 
     private readonly ILibraryManager _libraryManager;
     private readonly IFileSystem _fileSystem;
-    private readonly IUserManager _userManager;
-    private readonly IUserDataManager _userDataManager;
-    private readonly ILinkedChildrenService _linkedChildren;
     private readonly ILogger<JellyfinDiscoveryIndexer> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private (DateTime At, List<(Guid Id, string Location)> Items) _libraries = (DateTime.MinValue, []);
@@ -42,23 +39,14 @@ public class JellyfinDiscoveryIndexer : IDiscoveryIndexer, IDisposable
     /// </summary>
     /// <param name="libraryManager">The library manager.</param>
     /// <param name="fileSystem">The file system.</param>
-    /// <param name="userManager">The user manager.</param>
-    /// <param name="userDataManager">The user data manager.</param>
-    /// <param name="linkedChildren">The linked children (playlist entries).</param>
     /// <param name="logger">The logger.</param>
     public JellyfinDiscoveryIndexer(
         ILibraryManager libraryManager,
         IFileSystem fileSystem,
-        IUserManager userManager,
-        IUserDataManager userDataManager,
-        ILinkedChildrenService linkedChildren,
         ILogger<JellyfinDiscoveryIndexer> logger)
     {
         _libraryManager = libraryManager;
         _fileSystem = fileSystem;
-        _userManager = userManager;
-        _userDataManager = userDataManager;
-        _linkedChildren = linkedChildren;
         _logger = logger;
     }
 
@@ -161,31 +149,6 @@ public class JellyfinDiscoveryIndexer : IDiscoveryIndexer, IDisposable
         {
             _lock.Release();
         }
-    }
-
-    /// <inheritdoc />
-    public bool IsInUse(string path)
-    {
-        var item = _libraryManager.FindByPath(path, false);
-        if (item is null)
-        {
-            return false;
-        }
-
-        if (_linkedChildren.GetManualLinkedParentIds(item.Id, BaseItemKind.Playlist).Count > 0)
-        {
-            return true;
-        }
-
-        foreach (var user in _userManager.GetUsers())
-        {
-            if (_userDataManager.GetUserData(user, item) is { } data && (data.IsFavorite || data.Played || data.PlayCount > 0))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>Releases the indexing lock.</summary>

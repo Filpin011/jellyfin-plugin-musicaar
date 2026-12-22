@@ -25,6 +25,7 @@ public class LibrarySyncTask : IScheduledTask
     private readonly LibrarySync _sync;
     private readonly ILibraryManager _libraryManager;
     private readonly IFileSystem _fileSystem;
+    private readonly TrackUsage _usage;
     private readonly ILogger<LibrarySyncTask> _logger;
 
     /// <summary>
@@ -33,12 +34,14 @@ public class LibrarySyncTask : IScheduledTask
     /// <param name="sync">The library sync.</param>
     /// <param name="libraryManager">The library manager.</param>
     /// <param name="fileSystem">The file system.</param>
+    /// <param name="usage">Tells which tracks are in use (never removed).</param>
     /// <param name="logger">The logger.</param>
-    public LibrarySyncTask(LibrarySync sync, ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<LibrarySyncTask> logger)
+    public LibrarySyncTask(LibrarySync sync, ILibraryManager libraryManager, IFileSystem fileSystem, TrackUsage usage, ILogger<LibrarySyncTask> logger)
     {
         _sync = sync;
         _libraryManager = libraryManager;
         _fileSystem = fileSystem;
+        _usage = usage;
         _logger = logger;
     }
 
@@ -57,7 +60,7 @@ public class LibrarySyncTask : IScheduledTask
     /// <inheritdoc />
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
-        var result = await _sync.RunAsync(new Progress<double>(p => progress.Report(p * 0.8)), cancellationToken, LibraryWarning()).ConfigureAwait(false);
+        var result = await _sync.RunAsync(new Progress<double>(p => progress.Report(p * 0.8)), cancellationToken, LibraryWarning(), _usage.IsInUse).ConfigureAwait(false);
         if (result.Changed)
         {
             await _libraryManager.ValidateMediaLibrary(new Progress<double>(p => progress.Report(80 + (p * 0.15))), cancellationToken).ConfigureAwait(false);

@@ -24,6 +24,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<MusicaarClient>();
         serviceCollection.AddSingleton<BackupStore>();
         serviceCollection.AddSingleton<LibrarySync>();
+        serviceCollection.AddSingleton<TrackUsage>();
         serviceCollection.AddSingleton<IChannel, MusicaarChannel>();
 
         // audio .strm items only play through our source (Jellyfin 12.4 serves the .strm file itself otherwise)

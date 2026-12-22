@@ -164,11 +164,98 @@ public sealed class DiscoveryTests : IDisposable
         var discovered = Path.Combine(Lib, "Artist One", "Album First", "Song A.strm");
         Assert.True(File.Exists(discovered));
 
-        fake.Config.SyncedCollections = ["MPRE1"];
+        fake.On("/api/playlists/PL1", """
+            {"playlist": {"type": "playlist", "id": "PL1", "title": "Mix"},
+             "tracks": [{"type": "track", "source": "youtube", "id": "aaa", "title": "Song A", "artists": [{"name": "Artist One"}]}]}
+            """);
+        fake.Config.SyncedCollections = ["MPRE1", "PL1"];
         var r = await sync.RunAsync(null, CancellationToken.None);
         Assert.Null(r.Error);
-        Assert.False(File.Exists(discovered)); // filed numbered by the sync: the discovered copy goes
-        Assert.True(File.Exists(Path.Combine(Lib, "Artist One", "Album First", "01 - Song A.strm")));
+
+        // the same file (the same Jellyfin item, with its playlists and favorites), now with its number in the album
+        Assert.True(File.Exists(discovered));
+        Assert.False(File.Exists(Path.Combine(Lib, "Artist One", "Album First", "01 - Song A.strm")));
+        Assert.True(File.Exists(Path.Combine(Lib, "Artist One", "Album First", "02 - Song D.strm")));
+        var meta = JsonSerializer.Deserialize<TrackSidecar>(File.ReadAllText(Path.Combine(Lib, "Artist One", "Album First", "Song A.musicaar.json")), WebJson)!;
+        Assert.Equal(1, meta.TrackNumber);
+        Assert.Contains("\n../Artist One/Album First/Song A.strm\n", File.ReadAllText(Path.Combine(Lib, "Playlists", "Mix.m3u8")), StringComparison.Ordinal);
+        var m = Manifest();
+        Assert.Empty(m.Discovered);
+        Assert.Equal("Artist One/Album First/Song A.strm", m.Tracks["youtube:aaa"]);
+
+        // a later run keeps it there
+        var r2 = await sync.RunAsync(null, CancellationToken.None);
+        Assert.Equal((0, 0), (r2.Written, r2.Removed));
+    }
+
+    [Fact]
+    public async Task Sync_hands_tracks_in_use_over_to_discovery_instead_of_deleting_them()
+    {
+        var (fake, sync) = Setup();
+        fake.On("/img/first.jpg", "first-bytes")
+            .On("/api/albums/MPRE2", """
+                {"album": {"type": "album", "id": "MPRE2", "title": "Album First", "artists": [{"name": "Artist One"}], "thumbnails": [{"url": "/img/first.jpg"}]},
+                 "tracks": [
+                   {"type": "track", "source": "youtube", "id": "aaa", "title": "Song A", "artists": [{"name": "Artist One"}]},
+                   {"type": "track", "source": "youtube", "id": "ddd", "title": "Song D", "artists": [{"name": "Artist One"}]}
+                 ]}
+                """);
+        fake.Config.SyncedCollections = ["MPRE2"];
+        await sync.RunAsync(null, CancellationToken.None);
+        var dir = Path.Combine(Lib, "Artist One", "Album First");
+        var a = Path.Combine(dir, "01 - Song A.strm");
+        var d = Path.Combine(dir, "02 - Song D.strm");
+        Assert.True(File.Exists(Path.Combine(dir, "folder.jpg")));
+
+        // Song A is in a Jellyfin playlist (or a favorite, or played), Song D is not
+        fake.Config.SyncedCollections = [];
+        var asked = new List<string>();
+        var r = await sync.RunAsync(null, CancellationToken.None, isKept: p =>
+        {
+            asked.Add(p);
+            return p == a;
+        });
+
+        Assert.Null(r.Error);
+        Assert.Equal([a, d], asked.Order(StringComparer.Ordinal));
+        Assert.True(File.Exists(a));
+        Assert.True(File.Exists(Path.Combine(dir, "01 - Song A.musicaar.json")));
+        Assert.True(File.Exists(Path.Combine(dir, "folder.jpg")));
+        Assert.False(File.Exists(d));
+        Assert.False(File.Exists(Path.Combine(dir, "02 - Song D.musicaar.json")));
+        var m = Manifest();
+        Assert.Equal("Artist One/Album First/01 - Song A.strm", m.Discovered["youtube:aaa"].Path);
+        Assert.True(DateTimeOffset.UtcNow - m.Discovered["youtube:aaa"].LastUsed < TimeSpan.FromMinutes(1));
+        Assert.Empty(m.Tracks);
+        Assert.DoesNotContain(m.Files, f => f.StartsWith("Artist One/", StringComparison.Ordinal));
+        Assert.Equal(["Artist One/Album First/folder.jpg"], m.DiscoveredFiles);
+
+        // from then on the discovery cleanup decides: gone once no longer in use, with its cover and folders
+        var (removed, _) = await sync.PruneDiscoveredAsync(DateTimeOffset.UtcNow.AddDays(40), TimeSpan.FromDays(30), _ => false, CancellationToken.None);
+        Assert.Equal(1, removed);
+        Assert.False(Directory.Exists(Path.Combine(Lib, "Artist One")));
+    }
+
+    [Fact]
+    public async Task Sync_deletes_dropped_tracks_nobody_uses_and_keeps_them_while_a_collection_fails()
+    {
+        var (fake, sync) = Setup();
+        fake.Config.SyncedCollections = ["MPRE1"];
+        await sync.RunAsync(null, CancellationToken.None);
+        var a = Path.Combine(Lib, "Artist One", "Album First", "01 - Song A.strm");
+
+        // a collection that cannot be read: nothing removed, nobody asked
+        fake.Config.SyncedCollections = ["PLmissing"];
+        var calls = 0;
+        await sync.RunAsync(null, CancellationToken.None, isKept: _ => ++calls > 0);
+        Assert.Equal(0, calls);
+        Assert.True(File.Exists(a));
+
+        fake.Config.SyncedCollections = [];
+        var r = await sync.RunAsync(null, CancellationToken.None, isKept: _ => false);
+        Assert.True(r.Removed > 0);
+        Assert.False(File.Exists(a));
+        Assert.False(Directory.Exists(Path.Combine(Lib, "Artist One")));
         Assert.Empty(Manifest().Discovered);
     }
 
@@ -313,8 +400,6 @@ public sealed class DiscoveryTests : IDisposable
         public bool IsInLibrary(string path) => true;
 
         public bool IsInScope(Guid? parentId, string path) => true;
-
-        public bool IsInUse(string path) => false;
 
         public Task RefreshAsync(IReadOnlyCollection<string> dirs, CancellationToken ct) => Task.CompletedTask;
 

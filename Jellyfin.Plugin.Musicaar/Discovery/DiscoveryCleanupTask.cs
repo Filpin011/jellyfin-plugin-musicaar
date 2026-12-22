@@ -18,6 +18,7 @@ public class DiscoveryCleanupTask : IScheduledTask
 {
     private readonly LibrarySync _sync;
     private readonly IDiscoveryIndexer _indexer;
+    private readonly TrackUsage _usage;
     private readonly ILogger<DiscoveryCleanupTask> _logger;
 
     /// <summary>
@@ -25,11 +26,13 @@ public class DiscoveryCleanupTask : IScheduledTask
     /// </summary>
     /// <param name="sync">The library sync (owns the files).</param>
     /// <param name="indexer">The Jellyfin side.</param>
+    /// <param name="usage">Tells which tracks are in use.</param>
     /// <param name="logger">The logger.</param>
-    public DiscoveryCleanupTask(LibrarySync sync, IDiscoveryIndexer indexer, ILogger<DiscoveryCleanupTask> logger)
+    public DiscoveryCleanupTask(LibrarySync sync, IDiscoveryIndexer indexer, TrackUsage usage, ILogger<DiscoveryCleanupTask> logger)
     {
         _sync = sync;
         _indexer = indexer;
+        _usage = usage;
         _logger = logger;
     }
 
@@ -51,7 +54,7 @@ public class DiscoveryCleanupTask : IScheduledTask
         var days = Plugin.Instance?.Configuration.DiscoveryRetentionDays ?? 0;
         if (days > 0)
         {
-            var (removed, dirs) = await _sync.PruneDiscoveredAsync(DateTimeOffset.UtcNow, TimeSpan.FromDays(days), _indexer.IsInUse, cancellationToken).ConfigureAwait(false);
+            var (removed, dirs) = await _sync.PruneDiscoveredAsync(DateTimeOffset.UtcNow, TimeSpan.FromDays(days), _usage.IsInUse, cancellationToken).ConfigureAwait(false);
             progress.Report(60);
             if (dirs.Count > 0)
             {

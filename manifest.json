@@ -8,6 +8,14 @@
     "category": "Music",
     "versions": [
       {
+        "version": "0.1.1.0",
+        "changelog": "Tracks in your playlists and favorites are never moved or removed by the sync.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/Filpin011/jellyfin-plugin-musicaar/releases/download/v0.1.1.0/musicaar_0.1.1.0.zip",
+        "checksum": "fce1e31bf6df940150b63f48b69c66b4",
+        "timestamp": "2026-12-22T15:51:16Z"
+      },
+      {
         "version": "0.1.0.0",
         "changelog": "First release: search discovery, music-library sync, Musicaar backup import, playback and downloads through Jellyfin (AAC), synced lyrics, Musicaar channel.",
         "targetAbi": "12.0.0.0",

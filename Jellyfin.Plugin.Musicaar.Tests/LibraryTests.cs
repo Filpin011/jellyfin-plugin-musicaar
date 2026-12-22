@@ -189,9 +189,10 @@ public sealed class LibraryTests : IDisposable
         fake.Config.SyncBackupLibrary = false;
         var r3 = await sync.RunAsync(null, CancellationToken.None);
         Assert.True(r3.Removed > 0);
-        Assert.False(File.Exists(a));
+        Assert.True(File.Exists(a)); // still in the playlist: it stays where it is (same Jellyfin item)
+        Assert.False(File.Exists(Path.Combine(Lib, "Artist_One", "Album_ First", "Song A.strm")));
         Assert.False(File.Exists(Path.Combine(Lib, "Artist_One", "Album_ First", "02 - Song D.strm")));
-        Assert.True(File.Exists(Path.Combine(Lib, "Artist_One", "Album_ First", "Song A.strm"))); // still in the playlist
+        Assert.Null(JsonSerializer.Deserialize<TrackSidecar>(File.ReadAllText(Path.ChangeExtension(a, null) + ".musicaar.json"), WebJson)!.TrackNumber);
         Assert.True(File.Exists(Path.Combine(Lib, "Artist_One", "Album_ First", "folder.jpg")));
         Assert.True(File.Exists(Path.Combine(Lib, "Artist_One", "Other _", "Song C.strm")));
         Assert.False(Directory.Exists(Path.Combine(Lib, "Artist Two", "Video B")));

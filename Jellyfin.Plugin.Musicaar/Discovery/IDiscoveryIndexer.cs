@@ -50,9 +50,4 @@ public interface IDiscoveryIndexer
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task.</returns>
     Task RefreshAsync(IReadOnlyCollection<string> dirs, CancellationToken ct);
-
-    /// <summary>Tells whether the track at a path is in use: played or a favorite of any user, or in any playlist.</summary>
-    /// <param name="path">The .strm path (full).</param>
-    /// <returns>Whether it is kept.</returns>
-    bool IsInUse(string path);
 }

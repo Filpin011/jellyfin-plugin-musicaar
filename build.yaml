@@ -1,7 +1,7 @@
 ---
 name: "Musicaar"
 guid: "98d8c42f-71a0-4f25-967d-e828b08d8417"
-version: "0.1.0.0"
+version: "0.1.1.0"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Search, play and download the music of a Musicaar server in any Jellyfin app"
@@ -18,5 +18,4 @@ owner: "Filpin011"
 artifacts:
 - "Jellyfin.Plugin.Musicaar.dll"
 changelog: >
-  First release: search discovery, music-library sync, Musicaar backup import,
-  playback and downloads through Jellyfin (AAC), synced lyrics, Musicaar channel.
+  Tracks in your playlists and favorites are never moved or removed by the sync.
