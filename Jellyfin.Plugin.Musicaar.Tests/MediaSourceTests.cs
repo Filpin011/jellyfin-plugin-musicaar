@@ -83,6 +83,13 @@ public sealed class MediaSourceTests : IDisposable
         Assert.True(s.SupportsTranscoding);
         Assert.Null(s.Container);
         Assert.Equal(MediaStreamType.Audio, Assert.Single(s.MediaStreams).Type);
+
+        // item lists still say what it usually is (Manet cannot read a source without a container): no direct play
+        MusicaarMediaSource.AssumeUsualFormat(s, preferAac: true);
+        Assert.Equal(("m4a", "aac", false), (s.Container, s.MediaStreams[0].Codec, s.SupportsDirectPlay));
+        var opus = (await MusicaarMediaSource.CreateAsync(fake.Client(), "youtube", "x", null, null, NullLogger.Instance, CancellationToken.None))!;
+        MusicaarMediaSource.AssumeUsualFormat(opus, preferAac: false);
+        Assert.Equal(("webm", "opus"), (opus.Container, opus.MediaStreams[0].Codec));
     }
 
     [Fact]
@@ -179,6 +186,8 @@ public sealed class MediaSourceTests : IDisposable
         Assert.Equal(itemId, stat.Id);
         Assert.Equal(MediaProtocol.Http, stat.Protocol);
         Assert.Equal(FakeMusicaar.BaseUrl + "/api/stream/youtube/abc?mode=audio&quality=high&codec=aac", stat.Path);
+        Assert.Equal("m4a", stat.Container); // nothing cached about it yet: what it usually is (Manet needs a container)
+        Assert.False(stat.SupportsDirectPlay);
 
         // other items are untouched
         var plain = new Audio { Id = Guid.NewGuid(), Path = Path.Combine(_dir, "real.mp3") };

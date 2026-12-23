@@ -158,6 +158,25 @@ public static class MusicaarMediaSource
         return seconds is > 0 and < 86400 ? TimeSpan.FromSeconds(seconds).Ticks : null;
     }
 
+    /// <summary>
+    /// Fills in the container and codec a Musicaar stream usually has (AAC in m4a when AAC is preferred, else Opus in
+    /// webm) when they are not known yet. For item lists only: some apps (Manet) cannot read a media source without a
+    /// Container. Direct play stays off until the real format is known (playback asks Musicaar).
+    /// </summary>
+    /// <param name="source">The media source.</param>
+    /// <param name="preferAac">Whether AAC is preferred (the plugin setting).</param>
+    internal static void AssumeUsualFormat(MediaSourceInfo source, bool preferAac)
+    {
+        source.Container ??= preferAac ? "m4a" : "webm";
+        foreach (var stream in source.MediaStreams ?? [])
+        {
+            if (stream.Type == MediaStreamType.Audio)
+            {
+                stream.Codec ??= preferAac ? "aac" : "opus";
+            }
+        }
+    }
+
     /// <summary>Maps the content type of a Musicaar stream response to a file extension.</summary>
     /// <param name="contentType">The response content type, e.g. audio/mp4.</param>
     /// <returns>The file extension without the dot (m4a, webm, mp3, ogg, flac, aac, wav), or null.</returns>

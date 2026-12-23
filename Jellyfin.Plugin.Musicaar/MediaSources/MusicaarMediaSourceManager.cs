@@ -112,8 +112,17 @@ public sealed class MusicaarMediaSourceManager : IMediaSourceManager
     /// <inheritdoc />
     public IReadOnlyList<MediaSourceInfo> GetStaticMediaSources(BaseItem item, bool enablePathSubstitution, User? user = null)
     {
-        // item DTOs then show the stream, not the .strm file
-        return RebuildStrmSources(item, _inner.GetStaticMediaSources(item, enablePathSubstitution, user));
+        // item DTOs then show the stream, not the .strm file, always with a container (Manet needs one)
+        var sources = RebuildStrmSources(item, _inner.GetStaticMediaSources(item, enablePathSubstitution, user));
+        if (MusicaarMediaSourceProvider.TryGetLibraryTrack(item, out _, out _))
+        {
+            foreach (var s in sources.Where(IsMusicaarStream))
+            {
+                MusicaarMediaSource.AssumeUsualFormat(s, _client.Config.PreferAac);
+            }
+        }
+
+        return sources;
     }
 
     /// <inheritdoc />

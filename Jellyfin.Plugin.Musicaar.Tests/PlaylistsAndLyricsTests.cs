@@ -154,6 +154,29 @@ public sealed class PlaylistsAndLyricsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_top_song_gets_its_number_when_its_album_comes_in()
+    {
+        using var sync = NewSync(out _);
+        var track = new Item { Type = "track", Source = "youtube", Id = "top", Title = "Hit", Artists = [new Ref { Name = "Singer" }] };
+
+        // first on its own (a top song): no number
+        var first = await sync.WriteDiscoveredAsync([new PlannedTrack(track, "The Album", ["Singer"], null, 0, null, null)], new Dictionary<string, string>(), DateTimeOffset.UtcNow, CancellationToken.None);
+        var strm = first.Tracks["youtube:top"];
+        var sidecar = Path.ChangeExtension(strm, null) + ".musicaar.json";
+        Assert.Null(JsonSerializer.Deserialize<TrackSidecar>(File.ReadAllText(sidecar), WebJson)!.TrackNumber);
+
+        // then with its album: same file, now numbered, and its folder is indexed again
+        var album = await sync.WriteDiscoveredAsync([new PlannedTrack(track, "The Album", ["Singer"], 7, 12, 2025, null)], new Dictionary<string, string>(), DateTimeOffset.UtcNow, CancellationToken.None);
+        Assert.Equal(strm, album.Tracks["youtube:top"]);
+        Assert.Equal(7, JsonSerializer.Deserialize<TrackSidecar>(File.ReadAllText(sidecar), WebJson)!.TrackNumber);
+        Assert.Contains(Path.GetDirectoryName(strm)!, album.ChangedDirs);
+
+        // another album with the same song does not move it
+        await sync.WriteDiscoveredAsync([new PlannedTrack(track, "Greatest Hits", ["Singer"], 1, 20, 2026, null)], new Dictionary<string, string>(), DateTimeOffset.UtcNow, CancellationToken.None);
+        Assert.Equal(7, JsonSerializer.Deserialize<TrackSidecar>(File.ReadAllText(sidecar), WebJson)!.TrackNumber);
+    }
+
+    [Fact]
     public void A_tracks_lyric_file_is_its_lyric_stream()
     {
         Directory.CreateDirectory(_dir);

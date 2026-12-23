@@ -8,6 +8,14 @@
     "category": "Music",
     "versions": [
       {
+        "version": "0.3.2.0",
+        "changelog": "Fixes: a song brought in on its own (top songs, search) gets its number when its album comes in, instead of sorting first unnumbered; item lists always say the audio format, so apps such as Manet can sync the library.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/Filpin011/jellyfin-plugin-musicaar/releases/download/v0.3.2.0/musicaar_0.3.2.0.zip",
+        "checksum": "807d4950be810779cdc950e186ca9efb",
+        "timestamp": "2026-12-23T10:45:04Z"
+      },
+      {
         "version": "0.3.1.0",
         "changelog": "Playlists made by the library sync (charts, home mixes, synced playlists) are now private to one Jellyfin user (settings: \"Playlists belong to\", the first administrator by default) instead of visible to everyone; the old shared ones are removed. Lyrics are saved next to each song, so every app shows them right away.",
         "targetAbi": "12.0.0.0",

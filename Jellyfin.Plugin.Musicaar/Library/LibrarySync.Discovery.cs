@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Musicaar.Api;
@@ -83,6 +84,11 @@ public partial class LibrarySync
                     {
                         d.LastUsed = now;
                         outcome.Tracks[key] = df;
+                        if (await NumberInAlbumAsync(root, d.Path, plan.Files[SidecarOf(planned)], ct).ConfigureAwait(false))
+                        {
+                            newDirs.Add(Path.GetDirectoryName(df)!);
+                        }
+
                         continue;
                     }
 
@@ -260,6 +266,41 @@ public partial class LibrarySync
     /// Finds where a track can be written: its planned path, or "{name} [{id}]" when someone else's file is there.
     /// </summary>
     /// <returns>The relative path, or null when both are taken.</returns>
+    /// <summary>
+    /// A track discovered on its own (a top song, a search hit) has no number in its album; when the album comes in
+    /// later, its sidecar takes the album's metadata, so it sorts in place instead of first and unnumbered. Only when
+    /// the album is the same (the folder it is in); the file stays where it is (same Jellyfin item).
+    /// </summary>
+    /// <param name="root">The library folder.</param>
+    /// <param name="strmRel">The discovered track's .strm (relative).</param>
+    /// <param name="planned">The sidecar the album gives it.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>Whether the sidecar was rewritten.</returns>
+    private static async Task<bool> NumberInAlbumAsync(string root, string strmRel, string planned, CancellationToken ct)
+    {
+        TrackSidecar? now;
+        TrackSidecar? next;
+        var path = Resolve(root, SidecarOf(strmRel));
+        try
+        {
+            next = JsonSerializer.Deserialize<TrackSidecar>(planned, Json);
+            now = path is not null && File.Exists(path) ? JsonSerializer.Deserialize<TrackSidecar>(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false), Json) : null;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        if (path is null || now is null || next?.TrackNumber is null || now.TrackNumber is not null
+            || !string.Equals(now.Album, next.Album, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        await File.WriteAllBytesAsync(path, Utf8.GetBytes(planned), ct).ConfigureAwait(false);
+        return true;
+    }
+
     private static string? FreeTrackPath(string root, string rel, string trackId, string content, HashSet<string> synced, out bool existing)
     {
         existing = false;

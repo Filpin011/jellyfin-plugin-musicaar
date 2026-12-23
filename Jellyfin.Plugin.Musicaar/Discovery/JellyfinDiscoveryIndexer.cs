@@ -313,8 +313,15 @@ public class JellyfinDiscoveryIndexer : IDiscoveryIndexer, IDisposable
         var added = 0;
         foreach (var file in Directory.EnumerateFiles(dir, "*" + Library.LibraryPaths.StrmExt))
         {
-            if (_libraryManager.FindByPath(file, false) is not null)
+            if (_libraryManager.FindByPath(file, false) is { } known)
             {
+                // its sidecar changed (it got its number in the album): the Musicaar metadata provider applies it
+                if (known is Audio audio && Library.MusicaarAudioMetadataProvider.SidecarPath(file) is { } sidecar
+                    && File.GetLastWriteTimeUtc(sidecar) > audio.DateLastSaved)
+                {
+                    await audio.RefreshMetadata(options, ct).ConfigureAwait(false);
+                }
+
                 continue;
             }
 
