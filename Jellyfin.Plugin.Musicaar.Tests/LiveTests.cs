@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Musicaar.Accounts;
 using Jellyfin.Plugin.Musicaar.Api;
 using Jellyfin.Plugin.Musicaar.Channels;
 using Jellyfin.Plugin.Musicaar.Configuration;
@@ -149,6 +150,70 @@ public class LiveTests
         finally
         {
             MusicaarMediaSource.ClearCache();
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Playlists_sync_both_ways_with_a_real_account()
+    {
+        if (Url is null)
+        {
+            return;
+        }
+
+        var dir = Path.Combine(Path.GetTempPath(), "musicaar-live-" + Guid.NewGuid().ToString("N"));
+        var config = new PluginConfiguration { ServerUrl = Url, LibraryPath = Path.Combine(dir, "lib") };
+        var client = Client(config);
+        var ct = CancellationToken.None;
+        var auth = await client.SignInAsync("jf-live-" + Guid.NewGuid().ToString("N")[..12], "password-" + Guid.NewGuid().ToString("N"), create: true, ct);
+        try
+        {
+            var songs = (await client.SearchAsync("daft punk get lucky", "songs", 5, ct)).Where(i => i.Type == "track").ToList();
+            Assert.True(songs.Count >= 2);
+            var (first, second) = (songs[0], songs[1]);
+
+            var user = Guid.NewGuid();
+            var jf = new FakeJellyfin();
+            jf.Users.Add(user);
+            var road = jf.AddPlaylist(user, "Road", jf.AddItem(MusicaarIds.ProviderValue(first.Source!, first.Id)), jf.AddItem(null));
+            var links = new AccountLinks(() => Path.Combine(dir, "data"));
+            links.Set(new AccountLink { JellyfinUserId = user, MusicaarUsername = auth.User.Username, Token = auth.Token });
+            using var library = new LibrarySync(client, new BackupStore(() => Path.Combine(dir, "data")), NullLogger<LibrarySync>.Instance);
+            var sync = new PlaylistSync(client, library, new FakeAccountIndexer(jf), jf, links, NullLogger<PlaylistSync>.Instance);
+
+            // Jellyfin → Musicaar
+            var status = await sync.SyncUserAsync(user, ct);
+            Assert.Null(status!.Error);
+            Assert.Equal(1, status.Pushed);
+            var stored = (await client.PlaylistChangesAsync(auth.Token, 0, ct)).Playlists.Single();
+            Assert.Equal(("jf-" + road.ToString("N"), "Road"), (stored.Id, stored.Name));
+            Assert.Equal(first.Id, Assert.Single(stored.Tracks).Id);
+
+            // Musicaar → Jellyfin: a playlist made in the app, with a track Jellyfin does not have yet
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var put = await client.PutPlaylistAsync(auth.Token, "app-1", new PlaylistWrite { Name = "From the app", Tracks = [second, first], CreatedAt = now, UpdatedAt = now }, ct);
+            Assert.False(put.Conflict);
+            status = await sync.SyncUserAsync(user, ct);
+            Assert.Null(status!.Error);
+            Assert.Equal(1, status.Pulled);
+            var fromApp = jf.Named("From the app");
+            Assert.Equal([MusicaarIds.ProviderValue(second.Source!, second.Id), MusicaarIds.ProviderValue(first.Source!, first.Id)], jf.Keys(fromApp));
+            Assert.NotEmpty(Directory.GetFiles(config.LibraryPath, "*.strm", SearchOption.AllDirectories));
+
+            // deleted in Jellyfin → deleted in Musicaar
+            jf.Playlists.Remove(road);
+            await sync.SyncUserAsync(user, ct);
+            var changes = await client.PlaylistChangesAsync(auth.Token, 0, ct);
+            Assert.Equal(["app-1"], changes.Playlists.Select(p => p.Id));
+            Assert.Contains(changes.Deleted, t => t.Id == stored.Id);
+        }
+        finally
+        {
+            await client.SignOutAsync(auth.Token, ct);
             if (Directory.Exists(dir))
             {
                 Directory.Delete(dir, true);

@@ -68,6 +68,12 @@ public sealed class Item
     /// <summary>Gets or sets the kind of track: song, video, episode or unknown.</summary>
     public string? Kind { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the track is explicit, when known (tracks).</summary>
+    public bool? Explicit { get; set; }
+
+    /// <summary>Gets or sets the page of the track on its source (tracks).</summary>
+    public string? WebpageUrl { get; set; }
+
     /// <summary>Gets or sets the release year (albums).</summary>
     public string? Year { get; set; }
 

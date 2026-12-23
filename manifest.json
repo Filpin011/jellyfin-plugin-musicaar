@@ -8,6 +8,14 @@
     "category": "Music",
     "versions": [
       {
+        "version": "0.2.0.0",
+        "changelog": "Per-user Musicaar accounts: playlists sync both ways between Jellyfin and Musicaar.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/Filpin011/jellyfin-plugin-musicaar/releases/download/v0.2.0.0/musicaar_0.2.0.0.zip",
+        "checksum": "c674208e11884296a680baefd70a8863",
+        "timestamp": "2026-12-23T08:01:49Z"
+      },
+      {
         "version": "0.1.1.0",
         "changelog": "Tracks in your playlists and favorites are never moved or removed by the sync.",
         "targetAbi": "12.0.0.0",

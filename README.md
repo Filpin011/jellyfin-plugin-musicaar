@@ -7,6 +7,7 @@ A Jellyfin plugin that brings the music of a Musicaar server into Jellyfin, nati
 - **Search finds Musicaar music**: searching your music library also brings in matching songs, albums and artists from Musicaar. They become regular library items: play them, favorite them, add them to playlists, download them.
 - **Music-library sync**: the albums and playlists you choose (and your Musicaar playlists and saved songs, from a backup) are kept in a regular Jellyfin Music library, with artists, albums, track numbers and covers.
 - **Plays and downloads everywhere**: Jellyfin relays the audio from Musicaar (with seeking), as AAC that phones play and keep without transcoding. Your apps never reach Musicaar directly.
+- **Per-user Musicaar accounts**: link each Jellyfin user to their Musicaar account and their playlists sync both ways (create, rename, edit, delete in either app).
 - **Synced lyrics** from Musicaar.
 - **Musicaar channel**: home, charts and saved searches, for clients that show channels (the web client).
 - **Respects Musicaar's plugins**: features they turn off (charts, lyrics, downloads) stay off in Jellyfin.
@@ -41,6 +42,7 @@ Dashboard → Plugins → **Musicaar**:
 | Music library | Turn the sync on, pick a folder used only for Musicaar, list albums/playlists (Musicaar ids or YouTube Music URLs). |
 | Find Musicaar music when searching | Searches also bring in Musicaar music (into the library folder). Music found this way and never played, favorited or added to a playlist is removed after the days you set. |
 | Musicaar backup | Import a backup, tick the playlists (and saved songs) to keep, or remove it. |
+| Musicaar accounts | Link a Jellyfin user to a Musicaar account (sign in, or create one), unlink it, **Sync playlists now**, and see each user's last sync. |
 
 **Save and sync now** runs the library sync right away; otherwise it runs as a scheduled task.
 
@@ -59,6 +61,14 @@ Lyrics: they show once Jellyfin has saved them (Dashboard → Scheduled Tasks �
 ## Musicaar backup
 
 In Musicaar, Settings → Backup → export. In the plugin page, **Import backup** and choose the file: its playlists appear as checkboxes, plus **Saved songs** for your Musicaar library. Re-import to update.
+
+## Accounts and playlists
+
+Each Jellyfin user can be linked to their own Musicaar account (the plugin keeps only a sign-in token, on the server). The *Sync Musicaar playlists* task (every 15 minutes, or **Sync playlists now**) then keeps that user's Jellyfin playlists and their Musicaar playlists the same: a playlist made, renamed, edited or deleted in one app follows in the other. When both changed, the latest change wins.
+
+- Songs a Musicaar playlist needs are brought into the library folder (which must be set and in a Music library), and stay while a playlist uses them.
+- Local files in a Jellyfin playlist stay in Jellyfin only, after the Musicaar song they followed.
+- Unlinking keeps the playlists on both sides; they just stop syncing. Users who are not linked are never touched.
 
 ## Requirements
 

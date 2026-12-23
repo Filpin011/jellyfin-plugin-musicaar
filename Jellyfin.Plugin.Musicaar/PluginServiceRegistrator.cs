@@ -1,4 +1,5 @@
 using System;
+using Jellyfin.Plugin.Musicaar.Accounts;
 using Jellyfin.Plugin.Musicaar.Api;
 using Jellyfin.Plugin.Musicaar.Channels;
 using Jellyfin.Plugin.Musicaar.Discovery;
@@ -39,6 +40,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         // /Items/{id}/File and /Download serve the audio (not the .strm text); lyrics fall back to Musicaar
         serviceCollection.AddSingleton<MusicaarItemFileFilter>();
         serviceCollection.Configure<MvcOptions>(o => o.Filters.AddService<MusicaarItemFileFilter>());
+
+        // per-user Musicaar accounts: two-way playlist sync (PlaylistSyncTask and the accounts controller are found by the type scan)
+        serviceCollection.AddSingleton<AccountLinks>();
+        serviceCollection.AddSingleton<IJellyfinPlaylists, JellyfinPlaylists>();
+        serviceCollection.AddSingleton<PlaylistSync>();
 
         // the scheduled task, the metadata and media source providers and the controller are found by Jellyfin's type scan
     }

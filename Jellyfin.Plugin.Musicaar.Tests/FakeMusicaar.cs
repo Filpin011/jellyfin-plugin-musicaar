@@ -32,11 +32,14 @@ public sealed class FakeMusicaar : HttpMessageHandler, IHttpClientFactory
         return this;
     }
 
+    /// <summary>Gets or sets a handler asked first (stateful routes); null answers fall back to the canned routes.</summary>
+    public Func<HttpRequestMessage, string?, HttpResponseMessage?>? Handler { get; set; }
+
     public MusicaarClient Client() => new(this, NullLogger<MusicaarClient>.Instance, () => Config);
 
     public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var uri = request.RequestUri!;
         lock (Requests)
@@ -44,11 +47,20 @@ public sealed class FakeMusicaar : HttpMessageHandler, IHttpClientFactory
             Requests.Add(uri.PathAndQuery);
         }
 
-        if (_routes.TryGetValue(uri.PathAndQuery, out var hit) || _routes.TryGetValue(uri.AbsolutePath, out hit))
+        if (Handler is { } handler)
         {
-            return Task.FromResult(new HttpResponseMessage(hit.Status) { Content = new StringContent(hit.Body, Encoding.UTF8, "application/json") });
+            var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (handler(request, body) is { } answer)
+            {
+                return answer;
+            }
         }
 
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{\"error\":{\"code\":\"not_found\",\"message\":\"\"}}") });
+        if (_routes.TryGetValue(uri.PathAndQuery, out var hit) || _routes.TryGetValue(uri.AbsolutePath, out hit))
+        {
+            return new HttpResponseMessage(hit.Status) { Content = new StringContent(hit.Body, Encoding.UTF8, "application/json") };
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{\"error\":{\"code\":\"not_found\",\"message\":\"\"}}") };
     }
 }

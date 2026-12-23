@@ -124,6 +124,17 @@
                     </div>
 
                     <div class="verticalSection">
+                        <h3 class="sectionTitle">Musicaar accounts</h3>
+                        <p>Link a Jellyfin user to their Musicaar account: their Jellyfin playlists and their Musicaar playlists then stay in sync both ways (new playlists, renames, songs added, moved or removed, deletions). Songs a playlist needs are brought into the library folder above, which must be set. Local files stay in the Jellyfin playlist only.</p>
+                        <div id="MusicaarAccounts" class="fieldDescription">Loading…</div>
+                        <div style="margin-top:1em;">
+                            <button id="MusicaarAccountsSync" is="emby-button" type="button" class="raised emby-button">
+                                <span>Sync playlists now</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
                         <button is="emby-button" type="submit" class="raised button-submit block emby-button">
                             <span>Save</span>
                         </button>
@@ -254,6 +265,159 @@
                         });
                 }
 
+                function normalizeId(id) {
+                    return String(id || '').replace(/-/g, '').toLowerCase();
+                }
+
+                function responseError(err) {
+                    // ApiClient.ajax rejects with the fetch Response: read Musicaar's {error: {code, message}} when there is one
+                    if (err && typeof err.json === 'function') {
+                        return err.json().then(function (body) {
+                            return (body && body.error && body.error.message) || errorText(err);
+                        }, function () {
+                            return errorText(err);
+                        });
+                    }
+                    return Promise.resolve(errorText(err));
+                }
+
+                function renderAccountSync(sync) {
+                    if (!sync || !sync.time) {
+                        return 'Not synced yet.';
+                    }
+                    var text = 'Last sync: ' + escapeHtml(formatDate(sync.time)) + ' (' + escapeHtml(sync.pushed || 0) + ' sent to Musicaar, ' +
+                        escapeHtml(sync.pulled || 0) + ' updated in Jellyfin).';
+                    if (sync.error) {
+                        text += '<div style="color:#cc3333;">' + escapeHtml(sync.error) + '</div>';
+                    }
+                    return text;
+                }
+
+                function renderAccounts(users, links) {
+                    var byUser = {};
+                    (links || []).forEach(function (link) {
+                        byUser[normalizeId(link.jellyfinUserId)] = link;
+                    });
+                    var el = $('#MusicaarAccounts');
+                    if (!users || !users.length) {
+                        el.textContent = 'No Jellyfin users.';
+                        return;
+                    }
+                    el.innerHTML = users.map(function (user) {
+                        var id = normalizeId(user.Id);
+                        var link = byUser[id];
+                        var html = '<div class="musicaarAccount" data-user="' + escapeHtml(id) + '" style="margin-bottom:1.5em;">' +
+                            '<div><strong>' + escapeHtml(user.Name) + '</strong>: ';
+                        if (link) {
+                            html += 'linked to the Musicaar account <strong>' + escapeHtml(link.musicaarUsername) + '</strong> (' +
+                                escapeHtml(plural(link.playlists, 'playlist')) + ' synced). ' +
+                                '<button is="emby-button" type="button" class="emby-button" data-action="unlink">Unlink</button>' +
+                                '<div>' + renderAccountSync(link.lastSync) + '</div>';
+                        } else {
+                            html += 'not linked. <button is="emby-button" type="button" class="emby-button" data-action="open">Link</button>';
+                        }
+                        html += '</div>' +
+                            '<div class="musicaarLinkForm hide" style="margin-top:.5em;">' +
+                            '<div class="inputContainer"><label class="inputLabel">Musicaar username</label>' +
+                            '<input type="text" is="emby-input" class="musicaarUsername" autocomplete="off" /></div>' +
+                            '<div class="inputContainer"><label class="inputLabel">Musicaar password</label>' +
+                            '<input type="password" is="emby-input" class="musicaarPassword" autocomplete="new-password" /></div>' +
+                            '<div class="checkboxContainer"><label class="emby-checkbox-label">' +
+                            '<input type="checkbox" is="emby-checkbox" class="musicaarCreate" /><span>Create a new Musicaar account</span></label></div>' +
+                            '<button is="emby-button" type="button" class="raised emby-button" data-action="link">Link</button> ' +
+                            '<button is="emby-button" type="button" class="emby-button" data-action="cancel">Cancel</button>' +
+                            '<div class="musicaarLinkError" style="color:#cc3333;"></div>' +
+                            '</div></div>';
+                        return html;
+                    }).join('');
+                }
+
+                function loadAccounts() {
+                    return Promise.all([
+                        ApiClient.getUsers(),
+                        ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Musicaar/Accounts'), dataType: 'json' })
+                    ]).then(function (results) {
+                        renderAccounts(results[0], results[1]);
+                    }, function (err) {
+                        $('#MusicaarAccounts').textContent = 'Could not read the accounts: ' + errorText(err);
+                    });
+                }
+
+                function linkAccount(box) {
+                    var id = box.getAttribute('data-user');
+                    var error = box.querySelector('.musicaarLinkError');
+                    var body = {
+                        username: box.querySelector('.musicaarUsername').value.trim(),
+                        password: box.querySelector('.musicaarPassword').value,
+                        create: box.querySelector('.musicaarCreate').checked
+                    };
+                    if (!body.username || !body.password) {
+                        error.textContent = 'Enter a username and a password.';
+                        return;
+                    }
+                    error.textContent = '';
+                    Dashboard.showLoadingMsg();
+                    ApiClient.ajax({
+                        type: 'POST',
+                        url: ApiClient.getUrl('Musicaar/Accounts/' + encodeURIComponent(id) + '/Link'),
+                        data: JSON.stringify(body),
+                        contentType: 'application/json',
+                        dataType: 'json'
+                    }).then(function () {
+                        Dashboard.hideLoadingMsg();
+                        return loadAccounts();
+                    }, function (err) {
+                        Dashboard.hideLoadingMsg();
+                        return responseError(err).then(function (message) {
+                            error.textContent = 'Could not link: ' + message;
+                        });
+                    });
+                }
+
+                $('#MusicaarAccounts').addEventListener('click', function (e) {
+                    var button = e.target.closest('[data-action]');
+                    var box = button && button.closest('.musicaarAccount');
+                    if (!box) {
+                        return;
+                    }
+                    var action = button.getAttribute('data-action');
+                    var form = box.querySelector('.musicaarLinkForm');
+                    if (action === 'open') {
+                        form.classList.remove('hide');
+                        box.querySelector('.musicaarUsername').focus();
+                    } else if (action === 'cancel') {
+                        form.classList.add('hide');
+                        box.querySelector('.musicaarPassword').value = '';
+                    } else if (action === 'link') {
+                        linkAccount(box);
+                    } else if (action === 'unlink') {
+                        if (!window.confirm('Unlink this Musicaar account? The playlists stay in Jellyfin and in Musicaar, but no longer sync.')) {
+                            return;
+                        }
+                        ApiClient.ajax({ type: 'DELETE', url: ApiClient.getUrl('Musicaar/Accounts/' + encodeURIComponent(box.getAttribute('data-user'))) })
+                            .then(loadAccounts, function (err) {
+                                Dashboard.alert('Could not unlink: ' + errorText(err));
+                            });
+                    }
+                });
+
+                $('#MusicaarAccounts').addEventListener('keydown', function (e) {
+                    var box = e.key === 'Enter' && e.target.closest('.musicaarLinkForm') && e.target.closest('.musicaarAccount');
+                    if (box) {
+                        e.preventDefault(); // not the settings form's submit
+                        linkAccount(box);
+                    }
+                });
+
+                $('#MusicaarAccountsSync').addEventListener('click', function () {
+                    ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('Musicaar/Accounts/Sync') }).then(function () {
+                        $('#MusicaarAccounts').insertAdjacentHTML('afterbegin', '<div>Syncing… the status below updates in a few seconds.</div>');
+                        setTimeout(loadAccounts, 5000);
+                    }, function (err) {
+                        Dashboard.alert('Could not start the sync: ' + errorText(err));
+                    });
+                });
+
                 function readForm(config) {
                     config.ServerUrl = $('#ServerUrl').value.trim();
                     config.Quality = $('#Quality').value.trim();
@@ -307,6 +471,7 @@
                         Dashboard.hideLoadingMsg();
                         loadStatus();
                         loadBackup();
+                        loadAccounts();
                     }, function () {
                         Dashboard.hideLoadingMsg();
                     });

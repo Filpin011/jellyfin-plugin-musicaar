@@ -15,7 +15,7 @@ namespace Jellyfin.Plugin.Musicaar.Api;
 /// <summary>
 /// HTTP client of the Musicaar server. Reads need no credentials; every URL is built from the configured server URL.
 /// </summary>
-public class MusicaarClient
+public partial class MusicaarClient
 {
     /// <summary>The named HttpClient registered for this plugin.</summary>
     public const string HttpClientName = "Musicaar";
