@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -18,12 +17,25 @@ namespace Jellyfin.Plugin.Musicaar.Library;
 /// </summary>
 public partial class LibrarySync
 {
+    /// <summary>
+    /// After this many lookups in a row that Musicaar did not answer, the lyrics stop until the next sync (the tracks
+    /// left are asked then: nothing is marked as without lyrics).
+    /// </summary>
+    internal const int MaxLyricFailures = 5;
+
     /// <summary>How long before Musicaar is asked again for a track it had no lyrics for.</summary>
     internal static readonly TimeSpan LyricRetry = TimeSpan.FromDays(3);
 
     private readonly CancellationTokenSource _lyricsCts = new();
     private readonly object _lyricsQueueLock = new();
     private Task _lyrics = Task.CompletedTask;
+
+    /// <summary>
+    /// Gets or sets the pause between two lyric lookups. Every track is looked up, one at a time: each lookup is a few
+    /// requests from Musicaar to the internet, and a whole library asked at once is a burst that some network cards do
+    /// not survive (Intel e1000e "Hardware Unit Hang").
+    /// </summary>
+    internal TimeSpan LyricPause { get; set; } = TimeSpan.FromMilliseconds(200);
 
     /// <summary>Gets the lyric files being written in the background for discovered tracks (tests wait for it).</summary>
     internal Task PendingLyrics
@@ -58,8 +70,11 @@ public partial class LibrarySync
     }
 
     /// <summary>
-    /// Writes the lyric file of the tracks that have none, asking Musicaar (a track it had no lyrics for is asked again
-    /// after <see cref="LyricRetry"/>). Holds no lock: the caller holds the files lock and saves the manifest.
+    /// Writes the lyric file of every track that has none, asking Musicaar one track at a time with a
+    /// <see cref="LyricPause"/> in between, and writing each file as soon as it comes (so Jellyfin picks the files up as
+    /// they come, not all albums at once). A track Musicaar had no lyrics for is asked again after
+    /// <see cref="LyricRetry"/>; after <see cref="MaxLyricFailures"/> lookups in a row without an answer it stops, and
+    /// the next sync goes on with the tracks left. Holds no lock: the caller holds the files lock and saves the manifest.
     /// </summary>
     /// <param name="root">The library folder.</param>
     /// <param name="manifest">The manifest (its <see cref="SyncManifest.NoLyrics"/> is updated).</param>
@@ -90,29 +105,42 @@ public partial class LibrarySync
             todo.Add((key, strm));
         }
 
-        var found = new ConcurrentDictionary<string, (string Format, string Text)>(StringComparer.Ordinal);
-        var missing = new ConcurrentBag<string>();
-        await Parallel.ForEachAsync(todo, new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = ct }, async (t, token) =>
-        {
-            if (!MusicaarIds.TryParseTrack(t.Key, out var source, out var id))
-            {
-                return;
-            }
-
-            if (MusicaarLyrics.ToFile(await _client.LyricsAsync(source, id, token).ConfigureAwait(false)) is { } file)
-            {
-                found[t.Key] = file;
-            }
-            else
-            {
-                missing.Add(t.Key);
-            }
-        }).ConfigureAwait(false);
-
         var written = 0;
+        var failures = 0;
+        var first = true;
         foreach (var (key, strm) in todo)
         {
-            if (!found.TryGetValue(key, out var file) || !File.Exists(strm))
+            if (!MusicaarIds.TryParseTrack(key, out var source, out var id))
+            {
+                continue;
+            }
+
+            if (!first && LyricPause > TimeSpan.Zero)
+            {
+                await Task.Delay(LyricPause, ct).ConfigureAwait(false);
+            }
+
+            first = false;
+            var (answered, lyrics) = await _client.LyricsLookupAsync(source, id, ct).ConfigureAwait(false);
+            if (!answered)
+            {
+                if (++failures >= MaxLyricFailures)
+                {
+                    _logger.LogWarning("Musicaar lyrics: Musicaar did not answer {Failures} times in a row, the next sync goes on", failures);
+                    break;
+                }
+
+                continue;
+            }
+
+            failures = 0;
+            if (MusicaarLyrics.ToFile(lyrics) is not { } file)
+            {
+                manifest.NoLyrics[key] = now;
+                continue;
+            }
+
+            if (!File.Exists(strm))
             {
                 continue;
             }
@@ -121,11 +149,6 @@ public partial class LibrarySync
             await File.WriteAllBytesAsync(path, Utf8.GetBytes(file.Text), ct).ConfigureAwait(false);
             manifest.NoLyrics.Remove(key);
             written++;
-        }
-
-        foreach (var key in missing)
-        {
-            manifest.NoLyrics[key] = now;
         }
 
         if (written > 0)

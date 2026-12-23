@@ -138,6 +138,39 @@ public sealed class PlaylistsAndLyricsTests : IDisposable
     }
 
     [Fact]
+    public async Task Lyrics_stop_when_Musicaar_does_not_answer_and_the_next_sync_goes_on()
+    {
+        using var sync = NewSync(out var fake);
+        fake.Config.LyricFilesEnabled = true;
+        var ids = Enumerable.Range(1, LibrarySync.MaxLyricFailures + 2).Select(i => "t" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        fake.On("/api/albums/MPRE1", JsonSerializer.Serialize(new
+        {
+            album = new { type = "album", id = "MPRE1", title = "Album First", artists = new[] { new { name = "Artist One" } } },
+            tracks = ids.Select(id => new { type = "track", source = "youtube", id, title = "Song " + id, artists = new[] { new { name = "Artist One" } } }),
+        }));
+        foreach (var id in ids)
+        {
+            fake.On($"/api/tracks/youtube/{id}/lyrics", $$"""{"plain":"{{id}}"}""");
+        }
+
+        // Musicaar down (502 from a proxy): a few lookups, then it stops; no track is taken for one without lyrics
+        var down = true;
+        fake.Handler = (q, _) => down && q.RequestUri!.AbsolutePath.EndsWith("/lyrics", StringComparison.Ordinal)
+            ? new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadGateway)
+            : null;
+        var r = await sync.RunAsync(null, CancellationToken.None);
+        Assert.Null(r.Error);
+        Assert.Equal(0, r.Lyrics);
+        Assert.Equal(LibrarySync.MaxLyricFailures, fake.Requests.Count(q => q.EndsWith("/lyrics", StringComparison.Ordinal)));
+
+        // back up: the next sync writes them all
+        down = false;
+        r = await sync.RunAsync(null, CancellationToken.None);
+        Assert.Equal(ids.Count, r.Lyrics);
+        Assert.Equal(ids.Count, Directory.EnumerateFiles(Path.Combine(Lib, "Artist One", "Album First"), "*.txt").Count());
+    }
+
+    [Fact]
     public async Task Discovered_tracks_get_their_lyrics_in_the_background()
     {
         using var sync = NewSync(out var fake);
@@ -226,6 +259,6 @@ public sealed class PlaylistsAndLyricsTests : IDisposable
         fake.Config.LyricFilesEnabled = false;
         fake.Config.LibraryPath = Lib;
         fake.Config.SyncedCollections = ["MPRE1"];
-        return new LibrarySync(fake.Client(), new BackupStore(() => Data), NullLogger<LibrarySync>.Instance);
+        return new LibrarySync(fake.Client(), new BackupStore(() => Data), NullLogger<LibrarySync>.Instance) { LyricPause = TimeSpan.Zero };
     }
 }

@@ -107,7 +107,18 @@ public partial class MusicaarClient
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The lyrics, or null when there are none or the player.lyrics feature is off (403).</returns>
     public Task<LyricsResponse?> LyricsAsync(string source, string id, CancellationToken ct)
-        => GetAsync<LyricsResponse>($"/api/tracks/{Uri.EscapeDataString(source)}/{Uri.EscapeDataString(id)}/lyrics", ct);
+        => GetAsync<LyricsResponse>(LyricsPath(source, id), ct);
+
+    /// <summary>Gets the lyrics of a track, telling a track without lyrics from a server that did not answer.</summary>
+    /// <param name="source">The source key.</param>
+    /// <param name="id">The track id.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>Whether Musicaar answered (a 4xx is an answer: no lyrics, or the feature is off), and the lyrics.</returns>
+    public async Task<(bool Answered, LyricsResponse? Lyrics)> LyricsLookupAsync(string source, string id, CancellationToken ct)
+    {
+        var (answered, lyrics) = await TryGetAsync<LyricsResponse>(LyricsPath(source, id), ct).ConfigureAwait(false);
+        return (answered, lyrics);
+    }
 
     /// <summary>Checks that the server answers.</summary>
     /// <param name="ct">The cancellation token.</param>
@@ -272,14 +283,22 @@ public partial class MusicaarClient
         return root is null ? null : new Uri(root.AbsoluteUri.TrimEnd('/') + pathAndQuery);
     }
 
+    private static string LyricsPath(string source, string id)
+        => $"/api/tracks/{Uri.EscapeDataString(source)}/{Uri.EscapeDataString(id)}/lyrics";
+
     private async Task<T?> GetAsync<T>(string pathAndQuery, CancellationToken ct)
+        where T : class
+        => (await TryGetAsync<T>(pathAndQuery, ct).ConfigureAwait(false)).Value;
+
+    /// <summary>Gets a JSON resource; Answered is false when the server could not be reached or failed (5xx).</summary>
+    private async Task<(bool Answered, T? Value)> TryGetAsync<T>(string pathAndQuery, CancellationToken ct)
         where T : class
     {
         var uri = Build(pathAndQuery);
         if (uri is null)
         {
             _logger.LogWarning("Musicaar server URL is not configured");
-            return null;
+            return (false, null);
         }
 
         try
@@ -291,15 +310,20 @@ public partial class MusicaarClient
                 // 403 feature_disabled (a Musicaar plugin turned the feature off) and 404 are expected: no noise
                 var level = res.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound ? LogLevel.Debug : LogLevel.Warning;
                 _logger.Log(level, "Musicaar {Path} answered {Status}", uri.AbsolutePath, (int)res.StatusCode);
-                return null;
+                return ((int)res.StatusCode < 500, null);
             }
 
-            return await res.Content.ReadFromJsonAsync<T>(Json, ct).ConfigureAwait(false);
+            return (true, await res.Content.ReadFromJsonAsync<T>(Json, ct).ConfigureAwait(false));
         }
-        catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (JsonException e)
         {
             _logger.LogWarning(e, "Musicaar {Path} failed", uri.AbsolutePath);
-            return null;
+            return (true, null);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(e, "Musicaar {Path} failed", uri.AbsolutePath);
+            return (false, null);
         }
     }
 

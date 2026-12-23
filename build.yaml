@@ -1,7 +1,7 @@
 ---
 name: "Musicaar"
 guid: "98d8c42f-71a0-4f25-967d-e828b08d8417"
-version: "0.3.3.0"
+version: "0.3.4.0"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Search, play and download the music of a Musicaar server in any Jellyfin app"
@@ -18,6 +18,8 @@ owner: "Filpin011"
 artifacts:
 - "Jellyfin.Plugin.Musicaar.dll"
 changelog: >
-  Manet plays Musicaar songs right away: it gets them as plain AAC, rewrapped by
-  Jellyfin's ffmpeg without re-encoding, instead of a fragmented MP4 it could play
-  only once fully downloaded.
+  Lyrics are fetched one song at a time with a short pause, and each lyric file is
+  saved as soon as it comes, instead of the whole library at once: a first sync of a
+  large library no longer floods the network (it stopped an Intel e1000e network card
+  of a Proxmox host). If Musicaar stops answering, the next sync goes on, and the songs
+  left are no longer taken for songs without lyrics.

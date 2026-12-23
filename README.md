@@ -62,7 +62,7 @@ Music apps show Jellyfin **Music** libraries, not channels. So the plugin writes
 
 Downloads: Jellify and Finamp download through Jellyfin like any song; Jellyfin serves the audio from Musicaar, not the `.strm` file.
 
-Lyrics are saved next to each song when Musicaar has them, so they show at once in every app (songs without lyrics are asked again after a few days).
+Lyrics are saved next to each song when Musicaar has them, so they show at once in every app (songs without lyrics are asked again after a few days). They are fetched one song at a time with a short pause, so the first sync of a large library takes a while (about 15-20 minutes for 1000 songs) but never floods the network; if Musicaar stops answering, the next sync goes on with the songs left.
 
 Playlists are not written as files (a playlist file in a library is visible to all its users): after each sync they become private Jellyfin playlists of the user chosen in the settings.
 
