@@ -7,6 +7,7 @@ using Jellyfin.Plugin.Musicaar.Lyrics;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.Lyrics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -41,21 +42,39 @@ public sealed class MusicaarItemFileFilter : IAsyncActionFilter
     /// <summary>The claim Jellyfin stores the user id in (Jellyfin.Api/Constants/InternalClaimTypes.cs).</summary>
     private const string UserIdClaim = "Jellyfin-UserId";
 
+    /// <summary>The claim Jellyfin stores the client (app) name in.</summary>
+    private const string ClientClaim = "Jellyfin-Client";
+
     private readonly ILibraryManager _libraryManager;
     private readonly MusicaarClient _client;
     private readonly ILogger<MusicaarItemFileFilter> _logger;
+    private readonly Func<string?> _ffmpeg;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MusicaarItemFileFilter"/> class.
     /// </summary>
     /// <param name="libraryManager">The library manager.</param>
     /// <param name="client">The Musicaar client.</param>
+    /// <param name="encoder">Jellyfin's media encoder (its ffmpeg rewraps streams for some apps).</param>
     /// <param name="logger">The logger.</param>
-    public MusicaarItemFileFilter(ILibraryManager libraryManager, MusicaarClient client, ILogger<MusicaarItemFileFilter> logger)
+    public MusicaarItemFileFilter(ILibraryManager libraryManager, MusicaarClient client, IMediaEncoder encoder, ILogger<MusicaarItemFileFilter> logger)
+        : this(libraryManager, client, logger, () => encoder.EncoderPath)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MusicaarItemFileFilter"/> class (tests).
+    /// </summary>
+    /// <param name="libraryManager">The library manager.</param>
+    /// <param name="client">The Musicaar client.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="ffmpeg">The ffmpeg path, or null when there is none.</param>
+    internal MusicaarItemFileFilter(ILibraryManager libraryManager, MusicaarClient client, ILogger<MusicaarItemFileFilter> logger, Func<string?>? ffmpeg = null)
     {
         _libraryManager = libraryManager;
         _client = client;
         _logger = logger;
+        _ffmpeg = ffmpeg ?? (() => null);
     }
 
     /// <summary>The endpoints this filter handles.</summary>
@@ -105,7 +124,13 @@ public sealed class MusicaarItemFileFilter : IAsyncActionFilter
             return;
         }
 
-        if (route is Route.File or Route.Download && executed.Result is FileResult)
+        if (route == Route.File && executed.Result is FileResult
+            && MusicaarAdtsResult.IsFor(context.HttpContext.User.FindFirst(ClientClaim)?.Value) && _ffmpeg() is { Length: > 0 } ffmpeg)
+        {
+            // apps that play a fragmented MP4 only once it is whole (Manet): plain AAC, playable as it arrives
+            executed.Result = new MusicaarAdtsResult(_client, ffmpeg, source, id, _logger);
+        }
+        else if (route is Route.File or Route.Download && executed.Result is FileResult)
         {
             var name = route == Route.Download ? DownloadName(item) : null;
             executed.Result = new MusicaarStreamResult(_client, source, id, name, _logger);

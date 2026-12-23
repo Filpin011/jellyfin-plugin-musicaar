@@ -108,6 +108,22 @@ public class LiveTests
         Assert.Equal(1024, body.Length);
         Assert.Contains("Queen - Bohemian Rhapsody.m4a", http.Response.Headers.ContentDisposition.ToString(), StringComparison.Ordinal);
 
+        // Manet: plain AAC (ADTS) rewrapped by ffmpeg, the whole song (when an ffmpeg is given, e.g. Jellyfin's)
+        if (Environment.GetEnvironmentVariable("MUSICAAR_FFMPEG") is { Length: > 0 } ffmpeg)
+        {
+            var adtsHttp = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+            using var adts = new MemoryStream();
+            adtsHttp.Response.Body = adts;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            await new MusicaarAdtsResult(client, ffmpeg, song.Source!, song.Id, NullLogger.Instance)
+                .ExecuteResultAsync(new Microsoft.AspNetCore.Mvc.ActionContext { HttpContext = adtsHttp });
+            Assert.Equal((200, "audio/aac"), (adtsHttp.Response.StatusCode, adtsHttp.Response.ContentType));
+            var bytes = adts.ToArray();
+            Assert.Equal(0xFF, bytes[0]); // ADTS sync word: 0xFFF
+            Assert.Equal(0xF0, bytes[1] & 0xF0);
+            Assert.True(bytes.Length > 2_000_000, bytes.Length + " bytes in " + watch.Elapsed);
+        }
+
         // lyrics: synced, as an LRC file for Jellyfin and as lines for /Audio/{id}/Lyrics
         var lyrics = await client.LyricsAsync(song.Source!, song.Id, ct);
         var file = Lyrics.MusicaarLyrics.ToFile(lyrics);

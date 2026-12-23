@@ -332,13 +332,14 @@ public sealed class ClientAppTests : IDisposable
         return new Audio { Id = Guid.NewGuid(), Path = path, Name = "Bohemian Rhapsody", Artists = ["Queen"], Album = "A Night At The Opera" };
     }
 
-    private static async Task<(IActionResult? Result, bool NextCalled)> RunFilter(string controller, string action, BaseItem item, FakeMusicaar fake, IActionResult actionResult)
+    private static async Task<(IActionResult? Result, bool NextCalled)> RunFilter(string controller, string action, BaseItem item, FakeMusicaar fake, IActionResult actionResult, string app = "Finamp")
     {
         var library = DispatchProxy.Create<ILibraryManager, OneItemLibrary>();
         ((OneItemLibrary)(object)library).Item = item;
-        var filter = new MusicaarItemFileFilter(library, fake.Client(), NullLogger<MusicaarItemFileFilter>.Instance);
+        var filter = new MusicaarItemFileFilter(library, fake.Client(), NullLogger<MusicaarItemFileFilter>.Instance, () => "ffmpeg");
 
-        var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("Jellyfin-UserId", Guid.NewGuid().ToString())])) };
+        var claims = new ClaimsIdentity([new Claim("Jellyfin-UserId", Guid.NewGuid().ToString()), new Claim("Jellyfin-Client", app)]);
+        var http = new DefaultHttpContext { User = new ClaimsPrincipal(claims) };
         http.Request.Method = "GET";
         var actionContext = new ActionContext(http, new RouteData(), new ControllerActionDescriptor { ControllerName = controller, ActionName = action });
         var executing = new ActionExecutingContext(actionContext, [], new Dictionary<string, object?> { ["itemId"] = item.Id }, new object());
@@ -352,6 +353,28 @@ public sealed class ClientAppTests : IDisposable
         });
 
         return (nextCalled ? executed!.Result : executing.Result, nextCalled);
+    }
+
+    [Fact]
+    public async Task Manet_gets_plain_aac_it_can_play_as_it_arrives()
+    {
+        // Manet plays a fragmented MP4 (YouTube's m4a) only once it is whole: it gets ADTS, rewrapped by ffmpeg
+        var item = Track();
+        var (result, _) = await RunFilter("Library", "GetFile", item, new FakeMusicaar(), new PhysicalFileResult(item.Path, "application/octet-stream"), app: "Manet");
+        Assert.IsType<MusicaarAdtsResult>(result);
+
+        // downloads (attachment) and other apps keep the original stream
+        (result, _) = await RunFilter("Library", "GetDownload", item, new FakeMusicaar(), new PhysicalFileResult(item.Path, "application/octet-stream"), app: "Manet");
+        Assert.IsType<MusicaarStreamResult>(result);
+        Assert.True(MusicaarAdtsResult.IsFor("Manet iOS"));
+        Assert.False(MusicaarAdtsResult.IsFor("Finamp"));
+        Assert.False(MusicaarAdtsResult.IsFor(null));
+
+        var input = new Uri("http://m/api/stream/youtube/x?codec=aac");
+        var copy = MusicaarAdtsResult.Arguments(input, copy: true);
+        Assert.Equal(["-c:a", "copy", "-f", "adts", "pipe:1"], copy.TakeLast(5));
+        Assert.Contains(input.AbsoluteUri, copy);
+        Assert.Equal(["-c:a", "aac", "-b:a", "256k", "-f", "adts", "pipe:1"], MusicaarAdtsResult.Arguments(input, copy: false).TakeLast(7));
     }
 
     /// <summary>An ILibraryManager that knows one item (GetItemById overloads); everything else throws.</summary>
