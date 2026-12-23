@@ -6,7 +6,9 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Data;
 using Jellyfin.Data.Enums;
+using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Musicaar.Api;
 using Jellyfin.Plugin.Musicaar.Library;
 using MediaBrowser.Controller.Entities;
@@ -49,6 +51,10 @@ public class JellyfinPlaylists : IJellyfinPlaylists
 
     /// <inheritdoc />
     public bool UserExists(Guid userId) => _userManager.GetUserById(userId) is not null;
+
+    /// <inheritdoc />
+    public Guid? DefaultOwner()
+        => _userManager.GetUsers().FirstOrDefault(u => u.HasPermission(PermissionKind.IsAdministrator))?.Id;
 
     /// <inheritdoc />
     public IReadOnlyList<JellyfinPlaylist> GetPlaylists(Guid userId)

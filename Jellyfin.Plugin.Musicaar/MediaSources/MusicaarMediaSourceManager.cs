@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Musicaar.Api;
+using Jellyfin.Plugin.Musicaar.Library;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.LiveTv;
@@ -131,10 +133,12 @@ public sealed class MusicaarMediaSourceManager : IMediaSourceManager
     public void AddParts(IEnumerable<IMediaSourceProvider> providers) => _inner.AddParts(providers);
 
     /// <inheritdoc />
-    public IReadOnlyList<MediaStream> GetMediaStreams(Guid itemId) => _inner.GetMediaStreams(itemId);
+    public IReadOnlyList<MediaStream> GetMediaStreams(Guid itemId)
+        => WithLyricFile(itemId, null, _inner.GetMediaStreams(itemId));
 
     /// <inheritdoc />
-    public IReadOnlyList<MediaStream> GetMediaStreams(MediaStreamQuery query) => _inner.GetMediaStreams(query);
+    public IReadOnlyList<MediaStream> GetMediaStreams(MediaStreamQuery query)
+        => WithLyricFile(query.ItemId, query, _inner.GetMediaStreams(query));
 
     /// <inheritdoc />
     public IReadOnlyList<MediaAttachment> GetMediaAttachments(Guid itemId) => _inner.GetMediaAttachments(itemId);
@@ -208,6 +212,50 @@ public sealed class MusicaarMediaSourceManager : IMediaSourceManager
         // the provider gave nothing (server URL not configured?): rebuild synchronously, or keep what Jellyfin had
         _logger.LogDebug("No Musicaar stream source for {Item}; rebuilding it from the .strm", item.Id);
         return RebuildStrmSources(item, sources);
+    }
+
+    /// <summary>
+    /// Adds the lyric stream of a Musicaar track's lyric file (next to its .strm). Jellyfin lists a lyric file as a
+    /// stream only when it probes the media, which it never does for a .strm without playing it; HasLyrics (DtoService)
+    /// and GET /Audio/{id}/Lyrics (LyricManager reads the stream's file) both come from these streams.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <param name="query">The query, or null for all streams.</param>
+    /// <param name="streams">The streams Jellyfin has.</param>
+    /// <returns>The streams, with the lyric file when there is one.</returns>
+    internal static IReadOnlyList<MediaStream> WithLyricFile(BaseItem? item, MediaStreamQuery? query, IReadOnlyList<MediaStream> streams)
+    {
+        if ((query?.Type is { } type && type != MediaStreamType.Lyric)
+            || query?.Index is not null
+            || streams.Any(s => s.Type == MediaStreamType.Lyric)
+            || !MusicaarMediaSourceProvider.TryGetLibraryTrack(item, out _, out _)
+            || LibrarySync.LyricFileOf(item!.Path) is not { } file)
+        {
+            return streams;
+        }
+
+        return
+        [
+            .. streams,
+            new MediaStream
+            {
+                Type = MediaStreamType.Lyric,
+                Path = file,
+                IsExternal = true,
+                Codec = Path.GetExtension(file).TrimStart('.').ToLowerInvariant(),
+                Index = streams.Count == 0 ? 0 : streams.Max(s => s.Index) + 1,
+            },
+        ];
+    }
+
+    private static IReadOnlyList<MediaStream> WithLyricFile(Guid itemId, MediaStreamQuery? query, IReadOnlyList<MediaStream> streams)
+    {
+        if (itemId == Guid.Empty || (query?.Type is { } type && type != MediaStreamType.Lyric) || streams.Any(s => s.Type == MediaStreamType.Lyric))
+        {
+            return streams;
+        }
+
+        return WithLyricFile(BaseItem.LibraryManager?.GetItemById(itemId), query, streams);
     }
 
     private static bool IsStrmFile(MediaSourceInfo s)

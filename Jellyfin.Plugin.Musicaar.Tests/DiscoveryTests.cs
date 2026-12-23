@@ -178,7 +178,7 @@ public sealed class DiscoveryTests : IDisposable
         Assert.True(File.Exists(Path.Combine(Lib, "Artist One", "Album First", "02 - Song D.strm")));
         var meta = JsonSerializer.Deserialize<TrackSidecar>(File.ReadAllText(Path.Combine(Lib, "Artist One", "Album First", "Song A.musicaar.json")), WebJson)!;
         Assert.Equal(1, meta.TrackNumber);
-        Assert.Contains("\n../Artist One/Album First/Song A.strm\n", File.ReadAllText(Path.Combine(Lib, "Playlists", "Mix.m3u8")), StringComparison.Ordinal);
+        Assert.Contains(Path.Combine(Lib, "Artist One", "Album First", "Song A.strm"), r.PlaylistFiles!.Single(p => p.Name == "Mix").Tracks);
         var m = Manifest();
         Assert.Empty(m.Discovered);
         Assert.Equal("Artist One/Album First/Song A.strm", m.Tracks["youtube:aaa"]);
@@ -447,6 +447,7 @@ public sealed class DiscoveryTests : IDisposable
                 """);
         fake.Config.LibrarySyncEnabled = true;
         fake.Config.HomePlaylistsEnabled = false;
+        fake.Config.LyricFilesEnabled = false; // the lyrics tests turn it on
         fake.Config.LibraryPath = Lib;
         var sync = new LibrarySync(fake.Client(), new BackupStore(() => Path.Combine(_dir, "data")), NullLogger<LibrarySync>.Instance);
         _syncs.Add(sync);

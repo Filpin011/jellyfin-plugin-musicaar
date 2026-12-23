@@ -1,7 +1,7 @@
 ---
 name: "Musicaar"
 guid: "98d8c42f-71a0-4f25-967d-e828b08d8417"
-version: "0.3.0.0"
+version: "0.3.1.0"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Search, play and download the music of a Musicaar server in any Jellyfin app"
@@ -18,8 +18,7 @@ owner: "Filpin011"
 artifacts:
 - "Jellyfin.Plugin.Musicaar.dll"
 changelog: >
-  Opening an artist brings in their albums, singles and top songs. Charts and the
-  Musicaar home (song mixes, trending songs, featured playlists, new releases) arrive
-  as playlists and albums in every app. Fix: music found by a search now shows on
-  artist pages and in artist search right away (no library scan needed); items added
-  by earlier versions are repaired automatically. Wider multi-line fields in settings.
+  Playlists made by the library sync (charts, home mixes, synced playlists) are now
+  private to one Jellyfin user (settings: "Playlists belong to", the first
+  administrator by default) instead of visible to everyone; the old shared ones are
+  removed. Lyrics are saved next to each song, so every app shows them right away.

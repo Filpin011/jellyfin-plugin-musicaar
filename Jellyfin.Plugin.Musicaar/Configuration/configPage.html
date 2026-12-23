@@ -99,6 +99,18 @@
                             </label>
                             <div class="fieldDescription checkboxFieldDescription">The library sync adds the Musicaar home and the charts of the country chosen above: song shelves and chart playlists as playlists, new releases as albums. They change with every sync.</div>
                         </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="PlaylistOwnerId">Playlists belong to</label>
+                            <select id="PlaylistOwnerId" name="PlaylistOwnerId" is="emby-select" class="emby-select-withcolor emby-select"></select>
+                            <div class="fieldDescription">The synced playlists, charts and mixes are private to this Jellyfin user: other users do not see them. Songs and albums are in the library, for everyone who can open it.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="LyricFilesEnabled" name="LyricFilesEnabled" type="checkbox" is="emby-checkbox" />
+                                <span>Save lyrics with the songs</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Writes the Musicaar lyrics of each song (synced when available) next to it in the library folder, so every app shows them right away.</div>
+                        </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
                                 <input id="ArtistDiscoveryEnabled" name="ArtistDiscoveryEnabled" type="checkbox" is="emby-checkbox" />
@@ -351,6 +363,17 @@
                     }).join('');
                 }
 
+                function loadOwners(selected) {
+                    return ApiClient.getUsers().then(function (users) {
+                        var options = '<option value="">First administrator</option>';
+                        users.forEach(function (u) {
+                            options += '<option value="' + escapeHtml(u.Id) + '">' + escapeHtml(u.Name) + '</option>';
+                        });
+                        $('#PlaylistOwnerId').innerHTML = options;
+                        $('#PlaylistOwnerId').value = users.some(function (u) { return u.Id === selected; }) ? selected : '';
+                    });
+                }
+
                 function loadAccounts() {
                     return Promise.all([
                         ApiClient.getUsers(),
@@ -444,6 +467,8 @@
                     config.SearchDiscoveryEnabled = $('#SearchDiscoveryEnabled').checked;
                     config.ArtistDiscoveryEnabled = $('#ArtistDiscoveryEnabled').checked;
                     config.HomePlaylistsEnabled = $('#HomePlaylistsEnabled').checked;
+                    config.PlaylistOwnerId = $('#PlaylistOwnerId').value;
+                    config.LyricFilesEnabled = $('#LyricFilesEnabled').checked;
                     config.DiscoveryRetentionDays = Math.max(0, parseInt($('#DiscoveryRetentionDays').value, 10) || 0);
                     config.ChartsCountry = $('#ChartsCountry').value.trim().toUpperCase() || 'ZZ';
                     config.SavedSearches = fromLines($('#SavedSearches').value);
@@ -483,6 +508,8 @@
                         $('#SearchDiscoveryEnabled').checked = config.SearchDiscoveryEnabled !== false;
                         $('#ArtistDiscoveryEnabled').checked = config.ArtistDiscoveryEnabled !== false;
                         $('#HomePlaylistsEnabled').checked = config.HomePlaylistsEnabled !== false;
+                        $('#LyricFilesEnabled').checked = config.LyricFilesEnabled !== false;
+                        loadOwners(config.PlaylistOwnerId || '');
                         $('#DiscoveryRetentionDays').value = config.DiscoveryRetentionDays == null ? 30 : config.DiscoveryRetentionDays;
                         $('#ChartsCountry').value = config.ChartsCountry || 'ZZ';
                         $('#SavedSearches').value = toLines(config.SavedSearches);

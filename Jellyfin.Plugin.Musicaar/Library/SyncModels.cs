@@ -64,6 +64,12 @@ public sealed class SyncManifest
 
     /// <summary>Gets or sets the covers search discovery downloaded (removed with the last discovered track of their folder).</summary>
     public List<string> DiscoveredFiles { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the tracks Musicaar had no lyrics for: "source:id" → when it was asked (asked again after a while).
+    /// A track's lyric file (.lrc or .txt next to its .strm) is never listed in <see cref="Files"/>: it goes with the track.
+    /// </summary>
+    public Dictionary<string, DateTimeOffset> NoLyrics { get; set; } = new(StringComparer.Ordinal);
 }
 
 /// <summary>A track search discovery wrote to the library folder.</summary>
@@ -88,8 +94,11 @@ public sealed class SyncResult
     /// <summary>Gets or sets the number of tracks in the library.</summary>
     public int Tracks { get; set; }
 
-    /// <summary>Gets or sets the number of playlists written.</summary>
+    /// <summary>Gets or sets the number of playlists.</summary>
     public int Playlists { get; set; }
+
+    /// <summary>Gets or sets the number of lyric files written.</summary>
+    public int Lyrics { get; set; }
 
     /// <summary>Gets or sets the number of files written or rewritten.</summary>
     public int Written { get; set; }
@@ -103,9 +112,16 @@ public sealed class SyncResult
     /// <summary>Gets or sets why the sync failed or was incomplete, if it did.</summary>
     public string? Error { get; set; }
 
-    /// <summary>Gets the absolute paths of the playlist files written this time (refreshed after the scan).</summary>
+    /// <summary>
+    /// Gets or sets the playlists of this sync, with the full .strm path of each track, in order: made Jellyfin playlists of one
+    /// user after the scan (<see cref="LibraryPlaylists"/>). Null when the sync did not get that far.
+    /// </summary>
     [JsonIgnore]
-    public List<string> ChangedPlaylists { get; } = [];
+    public IReadOnlyList<PlaylistFiles>? PlaylistFiles { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether every collection was read (playlists no longer listed may go).</summary>
+    [JsonIgnore]
+    public bool Complete { get; set; }
 
     /// <summary>Gets a value indicating whether anything on disk changed.</summary>
     [JsonIgnore]
@@ -127,6 +143,11 @@ internal sealed record PlannedTrack(Item Track, string? Album, IReadOnlyList<str
 /// <param name="Keys">The tracks ("source:id"), in order.</param>
 internal sealed record PlannedPlaylist(string Name, IReadOnlyList<string> Keys);
 
+/// <summary>A playlist of the library sync, as Jellyfin items will be found: by their .strm files.</summary>
+/// <param name="Name">The name.</param>
+/// <param name="Tracks">The .strm path of each track, in order (relative in a plan, full in a result).</param>
+public sealed record PlaylistFiles(string Name, IReadOnlyList<string> Tracks);
+
 /// <summary>The files a sync wants on disk.</summary>
 internal sealed class LibraryPlan
 {
@@ -142,8 +163,8 @@ internal sealed class LibraryPlan
     /// <summary>Gets or sets the number of tracks.</summary>
     public int Tracks { get; set; }
 
-    /// <summary>Gets or sets the number of playlists.</summary>
-    public int Playlists { get; set; }
+    /// <summary>Gets the playlists, by their tracks' .strm files (relative paths).</summary>
+    public List<PlaylistFiles> Playlists { get; } = [];
 }
 
 /// <summary>What search discovery wrote.</summary>

@@ -8,6 +8,14 @@
     "category": "Music",
     "versions": [
       {
+        "version": "0.3.1.0",
+        "changelog": "Playlists made by the library sync (charts, home mixes, synced playlists) are now private to one Jellyfin user (settings: \"Playlists belong to\", the first administrator by default) instead of visible to everyone; the old shared ones are removed. Lyrics are saved next to each song, so every app shows them right away.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/Filpin011/jellyfin-plugin-musicaar/releases/download/v0.3.1.0/musicaar_0.3.1.0.zip",
+        "checksum": "f0caa848a95257fac5adc47fff89b94b",
+        "timestamp": "2026-12-23T10:12:29Z"
+      },
+      {
         "version": "0.3.0.0",
         "changelog": "Opening an artist brings in their albums, singles and top songs. Charts and the Musicaar home (song mixes, trending songs, featured playlists, new releases) arrive as playlists and albums in every app. Fix: music found by a search now shows on artist pages and in artist search right away (no library scan needed); items added by earlier versions are repaired automatically. Wider multi-line fields in settings.",
         "targetAbi": "12.0.0.0",

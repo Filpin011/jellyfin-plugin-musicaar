@@ -130,7 +130,7 @@ public class LiveTests
         var dir = Path.Combine(Path.GetTempPath(), "musicaar-live-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var config = new PluginConfiguration { ServerUrl = Url, LibrarySyncEnabled = true, HomePlaylistsEnabled = false, LibraryPath = Path.Combine(dir, "lib") };
+            var config = new PluginConfiguration { ServerUrl = Url, LibrarySyncEnabled = true, HomePlaylistsEnabled = false, LyricFilesEnabled = false, LibraryPath = Path.Combine(dir, "lib") };
             var client = Client(config);
             var album = (await client.SearchAsync("random access memories daft punk", "albums", 5, CancellationToken.None)).First(i => i.Type == "album");
             config.SyncedCollections = [album.Id];

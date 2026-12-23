@@ -1,3 +1,4 @@
+using System.Linq;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Persistence;
@@ -5,8 +6,8 @@ using MediaBrowser.Controller.Persistence;
 namespace Jellyfin.Plugin.Musicaar.Library;
 
 /// <summary>
-/// Tells whether a Musicaar track is in use in Jellyfin: in any playlist, a favorite of any user, or played. Such a
-/// track is never removed, neither by the discovery cleanup nor by the library sync.
+/// Tells whether a Musicaar track is in use in Jellyfin: in a playlist (not one of the library sync's own), a favorite
+/// of any user, or played. Such a track is never removed, neither by the discovery cleanup nor by the library sync.
 /// </summary>
 public class TrackUsage
 {
@@ -14,6 +15,7 @@ public class TrackUsage
     private readonly IUserManager _userManager;
     private readonly IUserDataManager _userDataManager;
     private readonly ILinkedChildrenService _linkedChildren;
+    private readonly LibrarySync _sync;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TrackUsage"/> class.
@@ -22,8 +24,10 @@ public class TrackUsage
     /// <param name="userManager">The user manager.</param>
     /// <param name="userDataManager">The user data manager.</param>
     /// <param name="linkedChildren">The linked children (playlist entries).</param>
-    public TrackUsage(ILibraryManager libraryManager, IUserManager userManager, IUserDataManager userDataManager, ILinkedChildrenService linkedChildren)
+    /// <param name="sync">The library sync (its own playlists, charts and mixes, do not keep a track).</param>
+    public TrackUsage(ILibraryManager libraryManager, IUserManager userManager, IUserDataManager userDataManager, ILinkedChildrenService linkedChildren, LibrarySync sync)
     {
+        _sync = sync;
         _libraryManager = libraryManager;
         _userManager = userManager;
         _userDataManager = userDataManager;
@@ -41,7 +45,7 @@ public class TrackUsage
             return false;
         }
 
-        if (_linkedChildren.GetManualLinkedParentIds(item.Id, BaseItemKind.Playlist).Count > 0)
+        if (_linkedChildren.GetManualLinkedParentIds(item.Id, BaseItemKind.Playlist).Any(id => !_sync.Playlists.IsManaged(id)))
         {
             return true;
         }

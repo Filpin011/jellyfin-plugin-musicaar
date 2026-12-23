@@ -80,6 +80,18 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool HomePlaylistsEnabled { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets the Jellyfin user (id, "N" format) who owns the library sync's playlists (charts, home mixes, the
+    /// synced playlists). They are private to that user; empty means the first administrator.
+    /// </summary>
+    public string PlaylistOwnerId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a lyric file (.lrc, or .txt) is written next to each track of the library
+    /// folder when Musicaar has lyrics for it, so every app shows them at once.
+    /// </summary>
+    public bool LyricFilesEnabled { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets how many days a track brought in by a search stays when nobody uses it (plays, favorites or adds it
     /// to a playlist). 0 keeps them forever.
     /// </summary>

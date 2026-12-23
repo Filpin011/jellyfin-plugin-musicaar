@@ -151,7 +151,18 @@ public class MusicaarAudioMetadataProvider : ICustomMetadataProvider<Audio>, IHa
         }
 
         _logger.LogDebug("Musicaar metadata for {Path}", item.Path);
-        return Task.FromResult(Apply(item, meta) ? ItemUpdateType.MetadataImport : ItemUpdateType.None);
+        var changed = Apply(item, meta);
+
+        // the lyric file next to the .strm: Jellyfin lists it only when it probes the file, which it does not for .strm,
+        // and would refresh the track on every scan for an "external lyrics change" (ProbeProvider.HasChanged)
+        var lyrics = LibraryPaths.LyricPaths(item.Path).Where(File.Exists).ToArray();
+        if (!(item.LyricFiles ?? []).SequenceEqual(lyrics, StringComparer.Ordinal))
+        {
+            item.LyricFiles = lyrics;
+            changed = true;
+        }
+
+        return Task.FromResult(changed ? ItemUpdateType.MetadataImport : ItemUpdateType.None);
     }
 
     /// <inheritdoc />

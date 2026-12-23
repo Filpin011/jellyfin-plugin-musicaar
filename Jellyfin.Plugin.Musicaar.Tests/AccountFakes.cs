@@ -292,6 +292,8 @@ public sealed class FakeJellyfin : IJellyfinPlaylists
 
     public bool UserExists(Guid userId) => Users.Contains(userId);
 
+    public Guid? DefaultOwner() => Users.Count > 0 ? Users.First() : null;
+
     public IReadOnlyList<JellyfinPlaylist> GetPlaylists(Guid userId)
         => Playlists.Where(p => p.Value.Owner == userId)
             .Select(p => new JellyfinPlaylist(p.Key, p.Value.Name, p.Value.Items.Select(i => new JellyfinPlaylistEntry(i, Items[i])).ToList(), p.Value.LastSaved))

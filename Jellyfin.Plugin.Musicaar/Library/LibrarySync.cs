@@ -18,7 +18,8 @@ namespace Jellyfin.Plugin.Musicaar.Library;
 /// <summary>
 /// Materializes the chosen Musicaar music as a folder of .strm files a Jellyfin Music library scans:
 /// "{Album artist}/{Album}/{NN - }{Title}.strm" (content: the Musicaar stream URL), a "{name}.musicaar.json"
-/// metadata sidecar per track, "folder.jpg" album covers and "Playlists/{name}.m3u8".
+/// metadata sidecar per track, a "{name}.lrc" (or ".txt") lyric file when Musicaar has lyrics, and "folder.jpg" album
+/// covers. Playlists are not files: they become private Jellyfin playlists (<see cref="LibraryPlaylists"/>).
 /// Only files listed in "{LibraryPath}/.musicaar-sync.json" are ever rewritten or deleted. A track already on disk keeps
 /// its path (a new path would be a new Jellyfin item, without its playlists, favorites and plays), and a track no longer
 /// synced that is in use in Jellyfin is handed over to search discovery instead of being deleted.
@@ -35,7 +36,6 @@ public partial class LibrarySync : IDisposable
     private const string StatusName = "last-sync.json";
     private const string CoverName = "folder.jpg";
     private const string ArtistCoverPrefix = "artist:";
-    private const string PlaylistExt = ".m3u8";
     private const int Concurrency = 4;
     private const long MaxImageBytes = 10 * 1024 * 1024;
 
@@ -66,7 +66,11 @@ public partial class LibrarySync : IDisposable
         _client = client;
         _backup = backup;
         _logger = logger;
+        Playlists = new LibraryPlaylists(() => _backup.DataFolder, logger);
     }
+
+    /// <summary>Gets the library sync's playlists, made private Jellyfin playlists of one user after the scan.</summary>
+    public LibraryPlaylists Playlists { get; }
 
     /// <summary>Gets the outcome of the last sync (kept across restarts), or null.</summary>
     public SyncResult? LastResult
@@ -241,30 +245,19 @@ public partial class LibrarySync : IDisposable
             }
         }
 
+        // playlists are not files: a playlist file in a library is public to every user of it (PlaylistResolver sets
+        // OpenAccess), so they become private Jellyfin playlists of one user after the scan (LibraryPlaylists)
         var playlistNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var byKey = tracks.ToDictionary(t => MusicaarIds.ProviderValue(t.Track.Source!, t.Track.Id), StringComparer.Ordinal);
         foreach (var p in playlists)
         {
-            var name = LibraryPaths.Sanitize(p.Name, LibraryPaths.MaxFileName, "Playlist");
+            var baseName = string.IsNullOrWhiteSpace(p.Name) ? "Playlist" : p.Name.Trim();
+            var name = baseName;
             for (var n = 2; !playlistNames.Add(name); n++)
             {
-                name = LibraryPaths.Sanitize(p.Name, LibraryPaths.MaxFileName, "Playlist") + " (" + n.ToString(CultureInfo.InvariantCulture) + ")";
+                name = baseName + " (" + n.ToString(CultureInfo.InvariantCulture) + ")";
             }
 
-            var sb = new StringBuilder("#EXTM3U\n");
-            foreach (var key in p.Keys)
-            {
-                if (trackPaths.TryGetValue(key, out var path) && byKey.TryGetValue(key, out var t))
-                {
-                    var title = string.Join(", ", t.Track.ArtistNames) + " - " + (t.Track.Title ?? t.Track.Id);
-                    sb.Append("#EXTINF:").Append((t.Track.DurationSec ?? -1).ToString(CultureInfo.InvariantCulture)).Append(',')
-                        .Append(title.Replace('\n', ' ')).Append('\n')
-                        .Append("../").Append(path).Append('\n');
-                }
-            }
-
-            plan.Files[LibraryPaths.Join(LibraryPaths.PlaylistsDir, name + PlaylistExt)] = sb.ToString();
-            plan.Playlists++;
+            plan.Playlists.Add(new PlaylistFiles(name, p.Keys.Where(trackPaths.ContainsKey).Select(k => trackPaths[k]).ToList()));
         }
 
         return plan;
@@ -292,6 +285,9 @@ public partial class LibrarySync : IDisposable
     {
         if (disposing)
         {
+            _lyricsCts.Cancel();
+            _lyricsCts.Dispose();
+            Playlists.Dispose();
             _gate.Dispose();
             _filesLock.Dispose();
         }
@@ -580,8 +576,12 @@ public partial class LibrarySync : IDisposable
             var manifest = LoadManifest(manifestPath);
             var plan = BuildPlan(tracks, playlists, _client.StreamUri, ExistingTracks(root, manifest, tracks));
             result.Tracks = plan.Tracks;
-            result.Playlists = plan.Playlists;
+            result.Playlists = plan.Playlists.Count;
             await ApplyLockedAsync(root, manifestPath, manifest, plan, allowRemove, isKept, result, progress, ct).ConfigureAwait(false);
+            result.PlaylistFiles = plan.Playlists
+                .Select(p => new PlaylistFiles(p.Name, p.Tracks.Select(rel => Resolve(root, rel)).OfType<string>().ToList()))
+                .ToList();
+            result.Complete = allowRemove;
         }
         finally
         {
@@ -665,11 +665,6 @@ public partial class LibrarySync : IDisposable
                 await File.WriteAllBytesAsync(full, bytes, ct).ConfigureAwait(false);
                 keep.Add(rel);
                 result.Written++;
-                if (rel.EndsWith(PlaylistExt, StringComparison.OrdinalIgnoreCase))
-                {
-                    result.ChangedPlaylists.Add(full);
-                }
-
                 if (++done % 200 == 0)
                 {
                     progress?.Report(50 + (35.0 * done / plan.Files.Count));
@@ -678,6 +673,10 @@ public partial class LibrarySync : IDisposable
 
             progress?.Report(85);
             await WriteCoversAsync(root, plan, owned, keep, result, ct).ConfigureAwait(false);
+            progress?.Report(90);
+            var lyricTracks = plan.TrackPaths.Where(t => keep.Contains(t.Value))
+                .Concat(manifest.Discovered.Select(d => new KeyValuePair<string, string>(d.Key, d.Value.Path)));
+            result.Lyrics = await WriteLyricsAsync(root, manifest, lyricTracks, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
             progress?.Report(95);
             result.Removed += AdoptDiscovered(root, manifest, plan, keep);
             if (allowRemove && isKept is not null)
@@ -704,6 +703,8 @@ public partial class LibrarySync : IDisposable
                     File.Delete(full);
                     result.Removed++;
                 }
+
+                result.Removed += DeleteLyrics(full);
             }
 
             // the folders the sync created, deepest first, once nothing is left in them
@@ -742,6 +743,8 @@ public partial class LibrarySync : IDisposable
             // a file is either the sync's or discovery's, never both: synced wins
             manifest.Discovered = manifest.Discovered.Where(d => !files.Contains(d.Value.Path))
                 .ToDictionary(d => d.Key, d => d.Value, StringComparer.Ordinal);
+            manifest.NoLyrics = manifest.NoLyrics.Where(n => tracks.ContainsKey(n.Key) || manifest.Discovered.ContainsKey(n.Key))
+                .ToDictionary(n => n.Key, n => n.Value, StringComparer.Ordinal);
             await SaveManifestAsync(manifestPath, manifest).ConfigureAwait(false);
         }
     }
@@ -897,6 +900,11 @@ public partial class LibrarySync : IDisposable
                     }
                 }
 
+                if (!keep.Contains(d.Path) && Resolve(root, d.Path) is { } strm)
+                {
+                    removed += DeleteLyrics(strm);
+                }
+
                 manifest.Discovered.Remove(key);
             }
         }
@@ -915,6 +923,7 @@ public partial class LibrarySync : IDisposable
             m.Tracks ??= new(StringComparer.Ordinal);
             m.Discovered ??= new(StringComparer.Ordinal);
             m.DiscoveredFiles ??= [];
+            m.NoLyrics ??= new(StringComparer.Ordinal);
             return m;
         }
         catch (JsonException e)

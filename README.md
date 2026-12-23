@@ -10,7 +10,7 @@ A Jellyfin plugin that brings the music of a Musicaar server into Jellyfin, nati
 - **Music-library sync**: the albums and playlists you choose (and your Musicaar playlists and saved songs, from a backup) are kept in a regular Jellyfin Music library, with artists, albums, track numbers and covers.
 - **Plays and downloads everywhere**: Jellyfin relays the audio from Musicaar (with seeking), as AAC that phones play and keep without transcoding. Your apps never reach Musicaar directly.
 - **Per-user Musicaar accounts**: link each Jellyfin user to their Musicaar account and their playlists sync both ways (create, rename, edit, delete in either app).
-- **Synced lyrics** from Musicaar.
+- **Synced lyrics** from Musicaar, saved with each song: every app shows them right away.
 - **Musicaar channel**: home, charts and saved searches, for clients that show channels (the web client).
 - **Respects Musicaar's plugins**: features they turn off (charts, lyrics, downloads) stay off in Jellyfin.
 
@@ -45,6 +45,8 @@ Dashboard → Plugins → **Musicaar**:
 | Find Musicaar music when searching | Searches also bring in Musicaar music (into the library folder). Music found this way and never played, favorited or added to a playlist is removed after the days you set. |
 | Bring in an artist's music when the artist is opened | Albums, singles and top songs of an opened artist (same folder and retention as search). |
 | Bring in charts and recommendations | Each library sync adds the Musicaar home and the charts as playlists and albums. |
+| Playlists belong to | The Jellyfin user who owns the sync's playlists (charts, mixes, synced playlists). They are private to that user; songs and albums stay in the library for everyone. Default: the first administrator. |
+| Save lyrics with the songs | Writes each song's lyrics (`.lrc`, or `.txt` when not synced) next to it. |
 | Musicaar backup | Import a backup, tick the playlists (and saved songs) to keep, or remove it. |
 | Musicaar accounts | Link a Jellyfin user to a Musicaar account (sign in, or create one), unlink it, **Sync playlists now**, and see each user's last sync. |
 
@@ -60,7 +62,9 @@ Music apps show Jellyfin **Music** libraries, not channels. So the plugin writes
 
 Downloads: Jellify and Finamp download through Jellyfin like any song; Jellyfin serves the audio from Musicaar, not the `.strm` file.
 
-Lyrics: they show once Jellyfin has saved them (Dashboard → Scheduled Tasks → *Download missing lyrics*, daily by default).
+Lyrics are saved next to each song when Musicaar has them, so they show at once in every app (songs without lyrics are asked again after a few days).
+
+Playlists are not written as files (a playlist file in a library is visible to all its users): after each sync they become private Jellyfin playlists of the user chosen in the settings.
 
 ## Musicaar backup
 

@@ -321,6 +321,10 @@ public class PlaylistSync
 
     private static string KeyOf(Item t) => MusicaarIds.ProviderValue(t.Source!, t.Id);
 
+    // the user's playlists, without the library sync's (charts and mixes are not the user's to push to Musicaar)
+    private IEnumerable<JellyfinPlaylist> OwnPlaylists(Guid userId)
+        => _jellyfin.GetPlaylists(userId).Where(p => !_library.Playlists.IsManaged(p.Id));
+
     private long NowMs() => _time.GetUtcNow().ToUnixTimeMilliseconds();
 
     /// <summary>When a Jellyfin playlist was changed: when Jellyfin last saved it, after the last sync and not in the future.</summary>
@@ -348,7 +352,7 @@ public class PlaylistSync
 
         // 1. what changed in Musicaar (throws when Musicaar is down: nothing changes then)
         var changes = await _client.PlaylistChangesAsync(link.Token, link.LastRevision, ct).ConfigureAwait(false);
-        var local = _jellyfin.GetPlaylists(userId).ToDictionary(p => p.Id);
+        var local = OwnPlaylists(userId).ToDictionary(p => p.Id);
         Adopt(link, changes, local);
 
         var problems = new List<string>();
@@ -491,7 +495,7 @@ public class PlaylistSync
         // the snapshot is what Jellyfin really holds (it may have refused an item)
         if (applied.Count > 0)
         {
-            var after = _jellyfin.GetPlaylists(userId).ToDictionary(p => p.Id);
+            var after = OwnPlaylists(userId).ToDictionary(p => p.Id);
             foreach (var id in applied)
             {
                 if (link.Playlists.TryGetValue(id, out var m) && after.TryGetValue(m.JellyfinId, out var p))

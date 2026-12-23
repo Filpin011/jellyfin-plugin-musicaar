@@ -170,10 +170,12 @@ public sealed class LibraryTests : IDisposable
         Assert.True(File.Exists(Path.Combine(Lib, "Artist Two", "Singles", "My B.strm")));
         Assert.True(File.Exists(Path.Combine(Lib, "Artist_One", "Other _", "Song C.strm")));
 
-        // playlists link the .strm files relatively, unknown tracks left out
-        var m3u = File.ReadAllText(Path.Combine(Lib, "Playlists", "Road trip.m3u8"));
-        Assert.Equal("#EXTM3U\n#EXTINF:201,Artist/One - Song A\n../Artist_One/Album_ First/01 - Song A.strm\n#EXTINF:99,artist/one - Song C\n../Artist_One/Other _/Song C.strm\n", m3u);
-        Assert.Single(r1.ChangedPlaylists);
+        // playlists are not files (a playlist file is public to every user): their tracks' .strm files, unknown ones left out
+        Assert.False(Directory.Exists(Path.Combine(Lib, "Playlists")));
+        var road = Assert.Single(r1.PlaylistFiles!);
+        Assert.Equal("Road trip", road.Name);
+        Assert.Equal([a, Path.Combine(Lib, "Artist_One", "Other _", "Song C.strm")], road.Tracks);
+        Assert.True(r1.Complete);
 
         // a second run changes nothing
         var r2 = await sync.RunAsync(null, CancellationToken.None);
@@ -313,8 +315,8 @@ public sealed class LibraryTests : IDisposable
 
         Assert.Null(r.Error);
         Assert.Equal(6, r.Tracks); // t1 t2 t3 c1 + the new release's aaa ddd
-        Assert.True(File.Exists(Path.Combine(Lib, "Playlists", "Trending songs.m3u8")));
-        Assert.Contains("Charting.strm", File.ReadAllText(Path.Combine(Lib, "Playlists", "Top 100 Italy.m3u8")), StringComparison.Ordinal);
+        Assert.Contains(r.PlaylistFiles!, p => p.Name == "Trending songs" && p.Tracks.Count == 3);
+        Assert.Contains(r.PlaylistFiles!.Single(p => p.Name == "Top 100 Italy").Tracks, t => t.EndsWith("Charting.strm", StringComparison.Ordinal));
         Assert.True(File.Exists(Path.Combine(Lib, "Artist_One", "Album_ First", "01 - Song A.strm")));
 
         // the home is down: nothing is removed
@@ -342,6 +344,7 @@ public sealed class LibraryTests : IDisposable
         fake.Config.LibrarySyncEnabled = true;
         fake.Config.LibraryPath = Lib;
         fake.Config.HomePlaylistsEnabled = false; // the home/charts tests turn it on
+        fake.Config.LyricFilesEnabled = false; // the lyrics tests turn it on
         return fake;
     }
 }

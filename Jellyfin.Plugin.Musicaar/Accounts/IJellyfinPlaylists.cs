@@ -30,6 +30,10 @@ public interface IJellyfinPlaylists
     /// <returns>Whether it exists.</returns>
     bool UserExists(Guid userId);
 
+    /// <summary>Gets the user who owns the library sync's playlists when none is chosen: the first administrator.</summary>
+    /// <returns>The user id, or null when there is none.</returns>
+    Guid? DefaultOwner();
+
     /// <summary>Gets the audio playlists a user owns (not the ones only shared with them).</summary>
     /// <param name="userId">The user id.</param>
     /// <returns>The playlists.</returns>

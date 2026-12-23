@@ -60,6 +60,7 @@ public partial class LibrarySync
             var dirs = new HashSet<string>(manifest.Dirs, StringComparer.OrdinalIgnoreCase);
             var spelling = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var newDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // album folders that got a track
+            var written = new List<string>(); // the discovered tracks found or written: their lyrics come in the background
 
             try
             {
@@ -110,6 +111,7 @@ public partial class LibrarySync
                 }
 
                 await WriteDiscoveredCoversAsync(root, plan, artistImages, spelling, newDirs, manifest, outcome, ct).ConfigureAwait(false);
+                written.AddRange(manifest.Discovered.Where(d => outcome.Tracks.ContainsKey(d.Key)).Select(d => d.Key));
             }
             finally
             {
@@ -121,6 +123,8 @@ public partial class LibrarySync
             {
                 outcome.ChangedDirs.Add(dir);
             }
+
+            QueueLyrics(written);
         }
         finally
         {
@@ -170,7 +174,13 @@ public partial class LibrarySync
                     }
                 }
 
+                if (Resolve(root, d.Path) is { } strm)
+                {
+                    DeleteLyrics(strm);
+                }
+
                 manifest.Discovered.Remove(key);
+                manifest.NoLyrics.Remove(key);
             }
 
             // covers of folders left without tracks, then the folders the plugin created once empty

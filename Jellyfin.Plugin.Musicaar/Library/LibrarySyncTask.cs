@@ -4,18 +4,17 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Musicaar.Accounts;
 using MediaBrowser.Controller.Library;
-using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
-using MediaBrowser.Model.IO;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Musicaar.Library;
 
 /// <summary>
-/// Scheduled task "Sync Musicaar library": writes the .strm library, then scans it and refreshes the changed
-/// playlists (an .m3u8 links only items already in the database, so it is read again once the scan added them).
+/// Scheduled task "Sync Musicaar library": writes the .strm library, scans it, then makes the sync's playlists private
+/// Jellyfin playlists of their owner (they need the items the scan added).
 /// </summary>
 public class LibrarySyncTask : IScheduledTask
 {
@@ -24,8 +23,8 @@ public class LibrarySyncTask : IScheduledTask
 
     private readonly LibrarySync _sync;
     private readonly ILibraryManager _libraryManager;
-    private readonly IFileSystem _fileSystem;
     private readonly TrackUsage _usage;
+    private readonly IJellyfinPlaylists _jellyfin;
     private readonly ILogger<LibrarySyncTask> _logger;
 
     /// <summary>
@@ -33,15 +32,15 @@ public class LibrarySyncTask : IScheduledTask
     /// </summary>
     /// <param name="sync">The library sync.</param>
     /// <param name="libraryManager">The library manager.</param>
-    /// <param name="fileSystem">The file system.</param>
     /// <param name="usage">Tells which tracks are in use (never removed).</param>
+    /// <param name="jellyfin">Jellyfin's playlists (the sync's playlists are made there).</param>
     /// <param name="logger">The logger.</param>
-    public LibrarySyncTask(LibrarySync sync, ILibraryManager libraryManager, IFileSystem fileSystem, TrackUsage usage, ILogger<LibrarySyncTask> logger)
+    public LibrarySyncTask(LibrarySync sync, ILibraryManager libraryManager, TrackUsage usage, IJellyfinPlaylists jellyfin, ILogger<LibrarySyncTask> logger)
     {
         _sync = sync;
         _libraryManager = libraryManager;
-        _fileSystem = fileSystem;
         _usage = usage;
+        _jellyfin = jellyfin;
         _logger = logger;
     }
 
@@ -64,21 +63,12 @@ public class LibrarySyncTask : IScheduledTask
         if (result.Changed)
         {
             await _libraryManager.ValidateMediaLibrary(new Progress<double>(p => progress.Report(80 + (p * 0.15))), cancellationToken).ConfigureAwait(false);
+        }
 
-            foreach (var path in result.ChangedPlaylists)
-            {
-                var playlist = _libraryManager.FindByPath(path, false);
-                if (playlist is null)
-                {
-                    continue;
-                }
-
-                var options = new MetadataRefreshOptions(new DirectoryService(_fileSystem))
-                {
-                    MetadataRefreshMode = MetadataRefreshMode.FullRefresh,
-                };
-                await playlist.RefreshMetadata(options, cancellationToken).ConfigureAwait(false);
-            }
+        // after the scan: the items of the tracks exist now
+        if (result.PlaylistFiles is { } playlists)
+        {
+            await _sync.Playlists.ApplyAsync(_jellyfin, Plugin.Instance?.Configuration.PlaylistOwnerId, playlists, result.Complete, cancellationToken).ConfigureAwait(false);
         }
 
         progress.Report(100);

@@ -30,6 +30,12 @@ public static class LibraryPaths
     /// <summary>The suffix of a track's metadata sidecar (next to its .strm).</summary>
     public const string SidecarExt = ".musicaar.json";
 
+    /// <summary>
+    /// The extensions of a track's lyric file (next to its .strm, same name): synced LRC, else plain text. Both are
+    /// lyric files to Jellyfin (NamingOptions.LyricFileExtensions, LrcLyricParser / TxtLyricParser).
+    /// </summary>
+    public static readonly IReadOnlyList<string> LyricExts = [".lrc", ".txt"];
+
     // Windows device names, and names Jellyfin ignores or treats as extras / theme songs
     // (Emby.Server.Implementations/Library/IgnorePatterns.cs, CoreResolutionIgnoreRule.cs, Emby.Naming NamingOptions at v12.4).
     private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
@@ -103,6 +109,15 @@ public static class LibraryPaths
 
         var digits = Math.Max(2, Math.Max(albumSize, trackNumber.Value).ToString(CultureInfo.InvariantCulture).Length);
         return Sanitize(trackNumber.Value.ToString("D" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) + " - " + title, MaxFileName);
+    }
+
+    /// <summary>The lyric files a track may have: same name as its .strm, one per <see cref="LyricExts"/>.</summary>
+    /// <param name="strmPath">The .strm path (relative or full).</param>
+    /// <returns>The lyric file paths, in the order Jellyfin should prefer them.</returns>
+    public static IEnumerable<string> LyricPaths(string strmPath)
+    {
+        var stem = strmPath.EndsWith(StrmExt, StringComparison.OrdinalIgnoreCase) ? strmPath[..^StrmExt.Length] : strmPath;
+        return LyricExts.Select(e => stem + e);
     }
 
     /// <summary>Joins relative path segments with '/' (the manifest's and the playlists' separator).</summary>

@@ -34,6 +34,7 @@ public sealed class AccountTests : IDisposable
     {
         _fake.Handler = _server.Handle;
         _fake.Config.LibraryPath = Lib;
+        _fake.Config.LyricFilesEnabled = false;
         _indexer = new FakeAccountIndexer(_jf);
         _library = new LibrarySync(_fake.Client(), new BackupStore(() => Path.Combine(_dir, "data")), NullLogger<LibrarySync>.Instance);
         _links = new AccountLinks(() => Path.Combine(_dir, "data"));
@@ -222,6 +223,20 @@ public sealed class AccountTests : IDisposable
         var gym = Assert.Single(_jf.Playlists.Values);
         Assert.Equal([local, _jf.Paths.Values.Single()], gym.Items);
         Assert.Single(_server.Playlists);
+    }
+
+    [Fact]
+    public async Task The_library_syncs_playlists_are_not_pushed_to_musicaar()
+    {
+        var chart = _jf.AddItem("youtube:ccc");
+        _jf.Paths[Path.Combine(Lib, "c.strm")] = chart;
+        await _library.Playlists.ApplyAsync(_jf, _user.ToString("N"), [new PlaylistFiles("Top 100 Italy", [Path.Combine(Lib, "c.strm")])], true, CancellationToken.None);
+        Assert.Equal(_user, _jf.Named("Top 100 Italy").Owner);
+
+        var status = await Sync();
+        Assert.Null(status.Error);
+        Assert.Empty(_server.Playlists);
+        Assert.Single(_jf.Playlists);
     }
 
     [Fact]
