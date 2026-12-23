@@ -36,6 +36,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SearchDiscovery>();
         serviceCollection.AddSingleton<ArtistSearchFilter>();
         serviceCollection.Configure<MvcOptions>(o => o.Filters.AddService<ArtistSearchFilter>());
+        serviceCollection.AddSingleton<ArtistDiscovery>();
+        serviceCollection.AddSingleton<ArtistPageFilter>();
+        serviceCollection.Configure<MvcOptions>(o => o.Filters.AddService<ArtistPageFilter>());
 
         // /Items/{id}/File and /Download serve the audio (not the .strm text); lyrics fall back to Musicaar
         serviceCollection.AddSingleton<MusicaarItemFileFilter>();

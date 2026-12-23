@@ -263,6 +263,67 @@ public sealed class LibraryTests : IDisposable
         Assert.False(MusicaarAudioMetadataProvider.Apply(item, meta));
     }
 
+    [Fact]
+    public void Home_and_charts_pick_song_shelves_playlists_and_albums()
+    {
+        static Api.Item T(string id) => new() { Type = "track", Source = "youtube", Id = id, Title = id };
+        var charts = new[]
+        {
+            new Api.Shelf { Id = "videos", Title = "Top music videos", Items = [new() { Type = "playlist", Id = "PLtop" }, new() { Type = "playlist", Id = "PLtop" }] },
+            new Api.Shelf { Id = "artists", Title = "Top artists", Items = [new() { Type = "artist", Id = "UC1" }] },
+        };
+        var home = new[]
+        {
+            new Api.Shelf { Id = "mixes", Title = "Song mixes", Items = [T("a"), T("b"), T("c")] },
+            new Api.Shelf { Id = "few", Title = "Too few", Items = [T("d"), T("e")] },
+            new Api.Shelf { Id = "new", Title = "New releases", Items = [new() { Type = "album", Id = "MPRE1" }, new() { Type = "playlist", Id = "RDTMAK5uy_x" }] },
+            new Api.Shelf { Id = "again", Title = "song MIXES", Items = [T("f"), T("g"), T("h")] },
+        };
+
+        var plan = HomeCollections.From(home, charts);
+
+        Assert.Equal(["Song mixes"], plan.SongShelves.Select(s => s.Name)); // 3+ songs, one per name
+        Assert.Equal(["a", "b", "c"], plan.SongShelves[0].Tracks.Select(t => t.Id));
+        Assert.Equal(
+            [new CollectionRef(CollectionKind.Playlist, "PLtop"), new CollectionRef(CollectionKind.Album, "MPRE1")],
+            plan.Collections); // charts first, no duplicates, no generated radios, no artists
+    }
+
+    [Fact]
+    public async Task Sync_brings_in_home_and_charts_as_playlists()
+    {
+        var fake = NewFake();
+        fake.Config.HomePlaylistsEnabled = true;
+        fake.On("/api/home", """
+                {"shelves": [{"id": "trending", "title": "Trending songs", "items": [
+                    {"type": "track", "source": "youtube", "id": "t1", "title": "One", "artists": [{"name": "X"}]},
+                    {"type": "track", "source": "youtube", "id": "t2", "title": "Two", "artists": [{"name": "X"}]},
+                    {"type": "track", "source": "youtube", "id": "t3", "title": "Three", "artists": [{"name": "Y"}]}]},
+                  {"id": "new", "title": "New releases", "items": [{"type": "album", "id": "MPRE1", "title": "Album: First"}]}]}
+                """)
+            .On("/api/charts", """{"shelves": [{"id": "videos", "title": "Top music videos", "items": [{"type": "playlist", "id": "PLtop", "title": "Top 100 Italy"}]}]}""")
+            .On("/api/playlists/PLtop", """
+                {"playlist": {"type": "playlist", "id": "PLtop", "title": "Top 100 Italy"}, "tracks": [
+                    {"type": "track", "source": "youtube", "id": "t3", "title": "Three", "artists": [{"name": "Y"}]},
+                    {"type": "track", "source": "youtube", "id": "c1", "title": "Charting", "artists": [{"name": "Z"}]}]}
+                """);
+        using var sync = new LibrarySync(fake.Client(), new BackupStore(() => Path.Combine(_dir, "data")), NullLogger<LibrarySync>.Instance);
+
+        var r = await sync.RunAsync(null, CancellationToken.None);
+
+        Assert.Null(r.Error);
+        Assert.Equal(6, r.Tracks); // t1 t2 t3 c1 + the new release's aaa ddd
+        Assert.True(File.Exists(Path.Combine(Lib, "Playlists", "Trending songs.m3u8")));
+        Assert.Contains("Charting.strm", File.ReadAllText(Path.Combine(Lib, "Playlists", "Top 100 Italy.m3u8")), StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(Lib, "Artist_One", "Album_ First", "01 - Song A.strm")));
+
+        // the home is down: nothing is removed
+        fake.On("/api/home", "{}", System.Net.HttpStatusCode.InternalServerError).On("/api/charts", "{}", System.Net.HttpStatusCode.InternalServerError);
+        var down = await sync.RunAsync(null, CancellationToken.None);
+        Assert.Equal(0, down.Removed);
+        Assert.Contains("could not be read", down.Error, StringComparison.Ordinal);
+    }
+
     private FakeMusicaar NewFake()
     {
         var fake = new FakeMusicaar()
@@ -280,6 +341,7 @@ public sealed class LibraryTests : IDisposable
             .On("/img/big.jpg", "jpg-bytes");
         fake.Config.LibrarySyncEnabled = true;
         fake.Config.LibraryPath = Lib;
+        fake.Config.HomePlaylistsEnabled = false; // the home/charts tests turn it on
         return fake;
     }
 }

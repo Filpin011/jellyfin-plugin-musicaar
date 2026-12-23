@@ -68,6 +68,18 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool SearchDiscoveryEnabled { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets a value indicating whether opening an artist (in any app) brings in their albums, singles and top
+    /// songs from Musicaar, like search discovery (same folder, same retention).
+    /// </summary>
+    public bool ArtistDiscoveryEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the library sync brings in the Musicaar home and charts: song shelves and
+    /// chart/featured playlists as playlists, new releases as albums, refreshed on every sync (every app shows them).
+    /// </summary>
+    public bool HomePlaylistsEnabled { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets how many days a track brought in by a search stays when nobody uses it (plays, favorites or adds it
     /// to a playlist). 0 keeps them forever.
     /// </summary>

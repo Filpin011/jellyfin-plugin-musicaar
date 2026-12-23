@@ -43,6 +43,15 @@ internal static class DiscoveryPlanner
     /// <summary>The score of what matched only through another result (the album of a song, the artist of an album).</summary>
     public const float RelatedScore = 50f;
 
+    /// <summary>The artist search results looked at to find an opened artist on Musicaar (exact name only).</summary>
+    public const int ArtistMatches = 5;
+
+    /// <summary>The most albums and singles read when an artist is opened.</summary>
+    public const int MaxArtistReleases = 30;
+
+    /// <summary>The most tracks an opened artist brings in.</summary>
+    public const int ArtistMaxTracks = 400;
+
     /// <summary>The item types discovery can produce.</summary>
     private static readonly BaseItemKind[] Produced = [BaseItemKind.Audio, BaseItemKind.MusicAlbum, BaseItemKind.MusicArtist];
 
@@ -137,6 +146,56 @@ internal static class DiscoveryPlanner
         }
 
         return unique.OrderByDescending(c => c.TrackScore).Take(MaxTracks).ToList();
+    }
+
+    /// <summary>The albums, then singles and EPs, of an artist page: ids to read, newest first as Musicaar lists them.</summary>
+    /// <param name="page">The artist page.</param>
+    /// <returns>The album ids, unique, capped.</returns>
+    public static List<string> ArtistReleases(ArtistResponse page)
+        => page.Shelves
+            .Where(s => s.Id is "albums" or "singles")
+            .OrderBy(s => s.Id == "albums" ? 0 : 1)
+            .SelectMany(s => s.Items)
+            .Where(a => a.Type == "album" && a.Id.Length > 0)
+            .Select(a => a.Id)
+            .Distinct(StringComparer.Ordinal)
+            .Take(MaxArtistReleases)
+            .ToList();
+
+    /// <summary>
+    /// The tracks an opened artist brings in: every track of their albums and singles (filed in their album), then their
+    /// top songs not already among them. One entry per track, capped.
+    /// </summary>
+    /// <param name="page">The artist page.</param>
+    /// <param name="releases">The artist's albums and singles, read.</param>
+    /// <returns>The candidates.</returns>
+    public static List<DiscoveryCandidate> PlanArtist(ArtistResponse page, IReadOnlyList<AlbumResponse> releases)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var all = new List<DiscoveryCandidate>();
+        void Add(PlannedTrack t, float score)
+        {
+            if (all.Count < ArtistMaxTracks && seen.Add(MusicaarIds.ProviderValue(t.Track.Source!, t.Track.Id)))
+            {
+                all.Add(new DiscoveryCandidate(t, score, score, 100f));
+            }
+        }
+
+        for (var a = 0; a < releases.Count; a++)
+        {
+            foreach (var t in LibrarySync.AlbumTracks(releases[a], releases[a].Album.Id).Where(t => IsTrack(t.Track)))
+            {
+                Add(t, 80f - Math.Min(a, 60));
+            }
+        }
+
+        var top = page.Shelves.FirstOrDefault(s => s.Id == "songs")?.Items ?? [];
+        foreach (var s in top.Where(IsTrack))
+        {
+            Add(LibrarySync.FromTrack(s), 90f);
+        }
+
+        return all;
     }
 
     private static bool IsTrack(Item t)

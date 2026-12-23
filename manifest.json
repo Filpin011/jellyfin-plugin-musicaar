@@ -8,6 +8,14 @@
     "category": "Music",
     "versions": [
       {
+        "version": "0.3.0.0",
+        "changelog": "Opening an artist brings in their albums, singles and top songs. Charts and the Musicaar home (song mixes, trending songs, featured playlists, new releases) arrive as playlists and albums in every app. Fix: music found by a search now shows on artist pages and in artist search right away (no library scan needed); items added by earlier versions are repaired automatically. Wider multi-line fields in settings.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/Filpin011/jellyfin-plugin-musicaar/releases/download/v0.3.0.0/musicaar_0.3.0.0.zip",
+        "checksum": "35711af1b69e445529f1982dd85c6933",
+        "timestamp": "2026-12-23T09:35:37Z"
+      },
+      {
         "version": "0.2.0.0",
         "changelog": "Per-user Musicaar accounts: playlists sync both ways between Jellyfin and Musicaar.",
         "targetAbi": "12.0.0.0",

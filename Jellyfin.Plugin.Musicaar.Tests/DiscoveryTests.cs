@@ -353,6 +353,73 @@ public sealed class DiscoveryTests : IDisposable
         Assert.Contains(fake.Requests, r => r.Contains("q=queen&", StringComparison.Ordinal));
     }
 
+    private const string ArtistPage = """
+        {"artist": {"type": "artist", "id": "UC1", "name": "Artist One"},
+         "shelves": [
+           {"id": "songs", "title": "Top songs", "items": [
+             {"type": "track", "source": "youtube", "id": "aaa", "title": "Song A", "artists": [{"name": "Artist One"}]},
+             {"type": "track", "source": "youtube", "id": "top", "title": "Hit", "artists": [{"name": "Artist One"}], "album": {"name": "Hits"}}]},
+           {"id": "albums", "title": "Albums", "items": [{"type": "album", "id": "MPRE1", "title": "Album First"}]},
+           {"id": "singles", "title": "Singles", "items": [{"type": "album", "id": "MPRE9", "title": "One Single"}, {"type": "album", "id": "MPRE1"}]},
+           {"id": "related", "title": "Related", "items": [{"type": "artist", "id": "UC2", "name": "Someone"}]}]}
+        """;
+
+    [Fact]
+    public async Task Opening_an_artist_brings_in_albums_singles_and_top_songs_once()
+    {
+        var (fake, sync) = Setup();
+        fake.On("/api/search", """{"items": [{"type": "artist", "id": "UC0", "name": "Artist One Tribute"}, {"type": "artist", "id": "UC1", "name": "artist one"}]}""")
+            .On("/api/artists/UC1", ArtistPage)
+            .On("/api/albums/MPRE9", """
+                {"album": {"type": "album", "id": "MPRE9", "title": "One Single", "artists": [{"name": "Artist One"}]},
+                 "tracks": [{"type": "track", "source": "youtube", "id": "sss", "title": "Single", "artists": [{"name": "Artist One"}]}]}
+                """);
+        var indexer = new FakeIndexer();
+        using var discovery = new ArtistDiscovery(fake.Client(), sync, indexer, NullLogger<ArtistDiscovery>.Instance, TimeProvider.System, TimeSpan.FromSeconds(5));
+
+        var counts = await Task.WhenAll(
+            discovery.BringInAsync("Artist One", CancellationToken.None),
+            discovery.BringInAsync(" ARTIST ONE ", CancellationToken.None));
+        await discovery.BringInAsync("artist one", CancellationToken.None); // cached
+
+        Assert.All(counts, c => Assert.Equal(4, c)); // aaa + ddd (album), sss (single), top (top song)
+        Assert.Equal(1, indexer.Calls);
+        Assert.Single(fake.Requests, r => r.StartsWith("/api/artists/UC1", StringComparison.Ordinal));
+        Assert.DoesNotContain(fake.Requests, r => r.Contains("UC0", StringComparison.Ordinal)); // only the exact name
+        Assert.Single(fake.Requests, r => r == "/api/albums/MPRE1"); // listed twice, read once
+        Assert.Contains(Path.Combine(Lib, "Artist One", "Album First"), indexer.Dirs);
+        Assert.Contains(Path.Combine(Lib, "Artist One", "One Single"), indexer.Dirs);
+        Assert.Equal(["youtube:aaa", "youtube:ddd", "youtube:sss", "youtube:top"], Manifest().Discovered.Keys.Order());
+    }
+
+    [Fact]
+    public async Task An_artist_unknown_to_Musicaar_brings_nothing()
+    {
+        var (fake, sync) = Setup();
+        fake.On("/api/search", """{"items": [{"type": "artist", "id": "UC0", "name": "Somebody Else"}]}""");
+        var indexer = new FakeIndexer();
+        using var discovery = new ArtistDiscovery(fake.Client(), sync, indexer, NullLogger<ArtistDiscovery>.Instance, TimeProvider.System, TimeSpan.FromSeconds(5));
+
+        Assert.Equal(0, await discovery.BringInAsync("My Local Band", CancellationToken.None));
+        Assert.Equal(0, indexer.Calls);
+        Assert.DoesNotContain(fake.Requests, r => r.StartsWith("/api/artists/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Artist_pages_are_item_listings_filtered_by_one_or_two_artists()
+    {
+        Assert.True(ArtistPageFilter.IsItemListing("Items", "GetItems"));
+        Assert.True(ArtistPageFilter.IsItemListing("Items", "GetItemsByUserIdLegacy"));
+        Assert.False(ArtistPageFilter.IsItemListing("Items", "GetResumeItems"));
+
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        Assert.Equal([a], ArtistPageFilter.ArtistIds(new Dictionary<string, object?> { ["albumArtistIds"] = new[] { a }, ["artistIds"] = new[] { a } }));
+        Assert.Equal(2, ArtistPageFilter.ArtistIds(new Dictionary<string, object?> { ["artistIds"] = new[] { a }, ["contributingArtistIds"] = new[] { b } }).Count);
+        Assert.Empty(ArtistPageFilter.ArtistIds(new Dictionary<string, object?> { ["artistIds"] = new[] { a, b, Guid.NewGuid() } }));
+        Assert.Empty(ArtistPageFilter.ArtistIds(new Dictionary<string, object?> { ["artistIds"] = Array.Empty<Guid>(), ["searchTerm"] = "x" }));
+    }
+
     private static Item Track(string id, string title, string? album = null, string artist = "Artist One", string? image = null) => new()
     {
         Type = "track",
@@ -379,6 +446,7 @@ public sealed class DiscoveryTests : IDisposable
                  ]}
                 """);
         fake.Config.LibrarySyncEnabled = true;
+        fake.Config.HomePlaylistsEnabled = false;
         fake.Config.LibraryPath = Lib;
         var sync = new LibrarySync(fake.Client(), new BackupStore(() => Path.Combine(_dir, "data")), NullLogger<LibrarySync>.Instance);
         _syncs.Add(sync);

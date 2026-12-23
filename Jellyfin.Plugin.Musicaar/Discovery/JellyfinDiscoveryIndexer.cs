@@ -32,6 +32,7 @@ public class JellyfinDiscoveryIndexer : IDiscoveryIndexer, IDisposable
     private readonly IFileSystem _fileSystem;
     private readonly ILogger<JellyfinDiscoveryIndexer> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
+    private readonly HashSet<Guid> _repaired = [];
     private (DateTime At, List<(Guid Id, string Location)> Items) _libraries = (DateTime.MinValue, []);
 
     /// <summary>
@@ -96,6 +97,11 @@ public class JellyfinDiscoveryIndexer : IDiscoveryIndexer, IDisposable
                 ImageRefreshMode = MetadataRefreshMode.ValidationOnly,
             };
 
+            foreach (var library in changedDirs.Select(LibraryOf).OfType<(Guid Id, string Location)>().Distinct())
+            {
+                await RepairAsync(library, ct).ConfigureAwait(false);
+            }
+
             // parents first: an artist folder's picture before its albums
             foreach (var dir in changedDirs.OrderBy(d => d.Length))
             {
@@ -110,7 +116,7 @@ public class JellyfinDiscoveryIndexer : IDiscoveryIndexer, IDisposable
                 }
             }
 
-            return Lookup(tracks);
+            return await LookupAsync(tracks, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -167,6 +173,23 @@ public class JellyfinDiscoveryIndexer : IDiscoveryIndexer, IDisposable
         return path.Equals(f, StringComparison.OrdinalIgnoreCase) || path.StartsWith(f + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// The artist item, created like the artists scan task would. A new one gets its PresentationUniqueKey now (GET
+    /// /Artists groups by it: without it every new artist falls into one group); DateLastRefreshed stays unset, so the
+    /// next library scan still refreshes it fully (images, MusicBrainz).
+    /// </summary>
+    private async Task<MusicArtist?> EnsureArtistAsync(string name, CancellationToken ct)
+    {
+        var artist = _libraryManager.GetArtist(name);
+        if (artist is not null && string.IsNullOrEmpty(artist.PresentationUniqueKey))
+        {
+            artist.PresentationUniqueKey = artist.CreatePresentationUniqueKey();
+            await artist.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+        }
+
+        return artist;
+    }
+
     private (Guid Id, string Location)? LibraryOf(string path)
     {
         var (at, items) = _libraries;
@@ -198,11 +221,58 @@ public class JellyfinDiscoveryIndexer : IDiscoveryIndexer, IDisposable
         return null;
     }
 
-    /// <summary>The library item of a folder: the library itself at one of its locations.</summary>
+    /// <summary>
+    /// The library item of a folder. At a library location that is the library's physical folder (a child of the root
+    /// folder, as a scan files it), not the CollectionFolder: items get their TopParentId from it, and user queries
+    /// (artist pages, GET /Artists) only see items whose TopParentId is one of the library's physical folders.
+    /// </summary>
     private Folder? FolderAt(string dir, (Guid Id, string Location) library)
         => dir.Equals(library.Location, StringComparison.OrdinalIgnoreCase)
-            ? _libraryManager.GetItemById(library.Id) as Folder
+            ? PhysicalFolder(library)
             : _libraryManager.FindByPath(dir, true) as Folder;
+
+    private Folder? PhysicalFolder((Guid Id, string Location) library)
+    {
+        bool At(Folder f) => f.Path is { Length: > 0 } p && Path.TrimEndingDirectorySeparator(p).Equals(library.Location, StringComparison.OrdinalIgnoreCase);
+        return (_libraryManager.GetItemById(library.Id) as CollectionFolder)?.GetPhysicalFolders().FirstOrDefault(At)
+            ?? _libraryManager.RootFolder.Children.OfType<Folder>().FirstOrDefault(At);
+    }
+
+    /// <summary>
+    /// Plugin 0.2.0 and earlier filed new top folders under the CollectionFolder: they and everything in them had no
+    /// valid TopParentId (found by search, missing from artist pages until a library scan). Moves them under the
+    /// physical folder and saves them again, once per library.
+    /// </summary>
+    private async Task RepairAsync((Guid Id, string Location) library, CancellationToken ct)
+    {
+        if (!_repaired.Add(library.Id)
+            || _libraryManager.GetItemById(library.Id) is not CollectionFolder collection
+            || PhysicalFolder(library) is not { } physical)
+        {
+            return;
+        }
+
+        var misfiled = _libraryManager.GetItemList(new InternalItemsQuery { ParentId = collection.Id })
+            .Where(i => i.Path is { Length: > 0 } p && IsInside(p, library.Location) && !p.Equals(library.Location, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        foreach (var item in misfiled)
+        {
+            item.SetParent(physical);
+            await item.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+            if (item is Folder folder)
+            {
+                foreach (var child in folder.GetRecursiveChildren())
+                {
+                    await child.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+                }
+            }
+        }
+
+        if (misfiled.Count > 0)
+        {
+            _logger.LogInformation("Musicaar: moved {Count} folders under the library folder of {Location}", misfiled.Count, library.Location);
+        }
+    }
 
     /// <summary>Finds a folder's item, adding it (and its missing parents) to the library when new.</summary>
     private async Task<Folder?> EnsureFolderAsync(string dir, IDirectoryService directoryService, MetadataRefreshOptions options, CancellationToken ct)
@@ -263,7 +333,7 @@ public class JellyfinDiscoveryIndexer : IDiscoveryIndexer, IDisposable
         await folder.RefreshMetadata(refresh, ct).ConfigureAwait(false);
     }
 
-    private List<SearchHit> Lookup(IReadOnlyList<IndexRequest> tracks)
+    private async Task<List<SearchHit>> LookupAsync(IReadOnlyList<IndexRequest> tracks, CancellationToken ct)
     {
         var best = new Dictionary<Guid, SearchHit>();
         void Add(Guid id, BaseItemKind kind, float score)
@@ -305,7 +375,7 @@ public class JellyfinDiscoveryIndexer : IDiscoveryIndexer, IDisposable
                     {
                         try
                         {
-                            artistId = _libraryManager.GetArtist(name)?.Id; // creates it like the artists scan task would
+                            artistId = (await EnsureArtistAsync(name, ct).ConfigureAwait(false))?.Id;
                         }
                         catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException)
                         {

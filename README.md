@@ -5,6 +5,8 @@ A Jellyfin plugin that brings the music of a Musicaar server into Jellyfin, nati
 ## Features
 
 - **Search finds Musicaar music**: searching your music library also brings in matching songs, albums and artists from Musicaar. They become regular library items: play them, favorite them, add them to playlists, download them.
+- **Artist pages fill themselves**: opening an artist in any app brings in their albums, singles and top songs.
+- **Charts and recommendations everywhere**: the Musicaar home and the charts of your country arrive as playlists (and new releases as albums), refreshed with every sync.
 - **Music-library sync**: the albums and playlists you choose (and your Musicaar playlists and saved songs, from a backup) are kept in a regular Jellyfin Music library, with artists, albums, track numbers and covers.
 - **Plays and downloads everywhere**: Jellyfin relays the audio from Musicaar (with seeking), as AAC that phones play and keep without transcoding. Your apps never reach Musicaar directly.
 - **Per-user Musicaar accounts**: link each Jellyfin user to their Musicaar account and their playlists sync both ways (create, rename, edit, delete in either app).
@@ -41,6 +43,8 @@ Dashboard → Plugins → **Musicaar**:
 | Saved searches | One per line; each becomes a folder in the channel. |
 | Music library | Turn the sync on, pick a folder used only for Musicaar, list albums/playlists (Musicaar ids or YouTube Music URLs). |
 | Find Musicaar music when searching | Searches also bring in Musicaar music (into the library folder). Music found this way and never played, favorited or added to a playlist is removed after the days you set. |
+| Bring in an artist's music when the artist is opened | Albums, singles and top songs of an opened artist (same folder and retention as search). |
+| Bring in charts and recommendations | Each library sync adds the Musicaar home and the charts as playlists and albums. |
 | Musicaar backup | Import a backup, tick the playlists (and saved songs) to keep, or remove it. |
 | Musicaar accounts | Link a Jellyfin user to a Musicaar account (sign in, or create one), unlink it, **Sync playlists now**, and see each user's last sync. |
 

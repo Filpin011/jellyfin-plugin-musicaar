@@ -427,6 +427,49 @@ public partial class LibrarySync : IDisposable
             }
         }
 
+        // (d) the Musicaar home and charts, as playlists and albums every app shows
+        if (config.HomePlaylistsEnabled)
+        {
+            var homeTask = _client.HomeAsync(ct);
+            var chartsTask = _client.ChartsAsync(ct);
+            var home = HomeCollections.From(await homeTask.ConfigureAwait(false), await chartsTask.ConfigureAwait(false));
+            if (home.SongShelves.Count == 0 && home.Collections.Count == 0)
+            {
+                failures++;
+                _logger.LogWarning("Musicaar home and charts could not be read");
+            }
+
+            var names = new HashSet<string>(playlists.Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, songs) in home.SongShelves)
+            {
+                var items = songs.Select(FromTrack).ToList();
+                ordered.AddRange(items);
+                if (names.Add(name))
+                {
+                    playlists.Add(new PlannedPlaylist(name, items.Select(t => MusicaarIds.ProviderValue(t.Track.Source!, t.Track.Id)).ToList()));
+                }
+            }
+
+            var homeFetched = new (List<PlannedTrack>? Tracks, PlannedPlaylist? Playlist)[home.Collections.Count];
+            await Parallel.ForEachAsync(Enumerable.Range(0, home.Collections.Count), parallel, async (i, token) =>
+            {
+                homeFetched[i] = await FetchCollectionAsync(home.Collections[i], token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            foreach (var (tracks, playlist) in homeFetched)
+            {
+                if (tracks is null)
+                {
+                    continue; // one chart or release missing: the others still come, nothing else is held back
+                }
+
+                ordered.AddRange(tracks);
+                if (playlist is not null && names.Add(playlist.Name))
+                {
+                    playlists.Add(playlist);
+                }
+            }
+        }
+
         // (b, c) the imported backup's saved songs and chosen playlists
         var backup = _backup.Load();
         if (backup is not null)

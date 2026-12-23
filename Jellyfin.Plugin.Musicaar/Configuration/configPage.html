@@ -6,6 +6,11 @@
 </head>
 <body>
     <div id="MusicaarConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox,emby-textarea">
+        <style>
+            /* multi-line fields: label above, full width, like the single-line ones */
+            #MusicaarConfigPage .emby-textarea { display: block; width: 100%; box-sizing: border-box; }
+            #MusicaarConfigPage .inputContainer > .inputLabel { display: block; }
+        </style>
         <div data-role="content">
             <div class="content-primary">
                 <form id="MusicaarConfigForm">
@@ -86,6 +91,20 @@
                                 <span>Find Musicaar music when searching</span>
                             </label>
                             <div class="fieldDescription checkboxFieldDescription">Searching the library (in any app) also brings in matching songs, albums and artists from Musicaar, written into the library folder above.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="HomePlaylistsEnabled" name="HomePlaylistsEnabled" type="checkbox" is="emby-checkbox" />
+                                <span>Bring in charts and recommendations</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">The library sync adds the Musicaar home and the charts of the country chosen above: song shelves and chart playlists as playlists, new releases as albums. They change with every sync.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="ArtistDiscoveryEnabled" name="ArtistDiscoveryEnabled" type="checkbox" is="emby-checkbox" />
+                                <span>Bring in an artist's music when the artist is opened</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Opening an artist (in any app) brings in their albums, singles and top songs from Musicaar. The first opening takes a few seconds; the rest keeps arriving in the background.</div>
                         </div>
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="DiscoveryRetentionDays">Keep searched music for (days)</label>
@@ -423,6 +442,8 @@
                     config.Quality = $('#Quality').value.trim();
                     config.PreferAac = $('#PreferAac').checked;
                     config.SearchDiscoveryEnabled = $('#SearchDiscoveryEnabled').checked;
+                    config.ArtistDiscoveryEnabled = $('#ArtistDiscoveryEnabled').checked;
+                    config.HomePlaylistsEnabled = $('#HomePlaylistsEnabled').checked;
                     config.DiscoveryRetentionDays = Math.max(0, parseInt($('#DiscoveryRetentionDays').value, 10) || 0);
                     config.ChartsCountry = $('#ChartsCountry').value.trim().toUpperCase() || 'ZZ';
                     config.SavedSearches = fromLines($('#SavedSearches').value);
@@ -460,6 +481,8 @@
                         $('#Quality').value = config.Quality || '';
                         $('#PreferAac').checked = config.PreferAac !== false;
                         $('#SearchDiscoveryEnabled').checked = config.SearchDiscoveryEnabled !== false;
+                        $('#ArtistDiscoveryEnabled').checked = config.ArtistDiscoveryEnabled !== false;
+                        $('#HomePlaylistsEnabled').checked = config.HomePlaylistsEnabled !== false;
                         $('#DiscoveryRetentionDays').value = config.DiscoveryRetentionDays == null ? 30 : config.DiscoveryRetentionDays;
                         $('#ChartsCountry').value = config.ChartsCountry || 'ZZ';
                         $('#SavedSearches').value = toLines(config.SavedSearches);
